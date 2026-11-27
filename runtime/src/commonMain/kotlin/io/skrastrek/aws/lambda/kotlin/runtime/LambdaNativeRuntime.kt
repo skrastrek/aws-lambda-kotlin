@@ -15,15 +15,28 @@ import kotlin.time.Clock
 
 private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/2018-06-01/runtime"
 
+/** Called with an exception the handler threw, before it is reported to the Runtime API. */
+typealias UnhandledExceptionListener = (exception: Exception, context: Context) -> Unit
+
+/** The default [UnhandledExceptionListener]: logs the stack trace through the context's logger. */
+val logUnhandledException: UnhandledExceptionListener = { e, context ->
+    context.logger.log("Unhandled exception in Lambda handler: ${e.stackTraceToString()}")
+}
+
 /**
  * A custom runtime that polls the Lambda Runtime API and passes each event to [handler].
  *
  * Blocking handlers are accepted through the secondary constructors and run on IO. Suspending
  * handlers are used as-is, so an invocation that awaits IO releases its thread.
+ *
+ * A handler exception is passed to `onUnhandledException`, then reported to the Runtime API. The
+ * default, [logUnhandledException], prints a multi-line stack trace; pass your own listener to log
+ * it differently, or `{ _, _ -> }` to log nothing.
  */
 sealed class LambdaNativeRuntime(
     protected val handler: SuspendingRequestStreamHandler,
     runtimeApiBaseUrl: String,
+    private val onUnhandledException: UnhandledExceptionListener,
 ) {
     internal val client = RuntimeApiClient(runtimeApiBaseUrl)
 
@@ -35,7 +48,7 @@ sealed class LambdaNativeRuntime(
                 try {
                     respond(invocation, context)
                 } catch (e: Exception) {
-                    context.logger.log("Unhandled exception in Lambda handler: ${e.stackTraceToString()}")
+                    onUnhandledException(e, context)
                     client.error(
                         invocation.requestId,
                         buildJsonObject {
@@ -55,11 +68,13 @@ sealed class LambdaNativeRuntime(
     class BufferedResponse(
         handler: SuspendingRequestStreamHandler,
         runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
-    ) : LambdaNativeRuntime(handler, runtimeApiBaseUrl) {
+        onUnhandledException: UnhandledExceptionListener = logUnhandledException,
+    ) : LambdaNativeRuntime(handler, runtimeApiBaseUrl, onUnhandledException) {
         constructor(
             handler: RequestStreamHandler,
             runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
-        ) : this(handler.asSuspending(), runtimeApiBaseUrl)
+            onUnhandledException: UnhandledExceptionListener = logUnhandledException,
+        ) : this(handler.asSuspending(), runtimeApiBaseUrl, onUnhandledException)
 
         override suspend fun respond(
             invocation: Invocation,
@@ -74,11 +89,13 @@ sealed class LambdaNativeRuntime(
     class StreamResponse(
         handler: SuspendingRequestStreamHandler,
         runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
-    ) : LambdaNativeRuntime(handler, runtimeApiBaseUrl) {
+        onUnhandledException: UnhandledExceptionListener = logUnhandledException,
+    ) : LambdaNativeRuntime(handler, runtimeApiBaseUrl, onUnhandledException) {
         constructor(
             handler: RequestStreamHandler,
             runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
-        ) : this(handler.asSuspending(), runtimeApiBaseUrl)
+            onUnhandledException: UnhandledExceptionListener = logUnhandledException,
+        ) : this(handler.asSuspending(), runtimeApiBaseUrl, onUnhandledException)
 
         override suspend fun respond(
             invocation: Invocation,

@@ -125,6 +125,32 @@ class LambdaNativeRuntimeTest {
         }
 
     @Test
+    fun `onUnhandledException receives the exception and context before the error is reported`() =
+        runTest {
+            val requestId = "req-buffered-03"
+            val captured = CompletableDeferred<Pair<String?, String>>()
+            val errorReported = CompletableDeferred<Unit>()
+
+            registerNextInvocation(requestId, "{}")
+            server.createContext("/2018-06-01/runtime/invocation/$requestId/error") { exchange ->
+                exchange.requestBody.readBytes()
+                errorReported.complete(Unit)
+                exchange.sendResponseHeaders(202, -1)
+                exchange.close()
+            }
+
+            startRuntime(
+                LambdaNativeRuntime.BufferedResponse(
+                    { _, _, _ -> throw RuntimeException("handler error") },
+                    base(),
+                ) { e, context -> captured.complete(e.message to context.awsRequestId) },
+            )
+
+            assertEquals("handler error" to requestId, captured.await())
+            errorReported.await()
+        }
+
+    @Test
     fun `StreamResponse passes event body to handler and posts output with streaming headers`() =
         runTest {
             val requestId = "req-stream-01"
