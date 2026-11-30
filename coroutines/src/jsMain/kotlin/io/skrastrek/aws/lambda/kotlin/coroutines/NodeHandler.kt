@@ -2,12 +2,10 @@ package io.skrastrek.aws.lambda.kotlin.coroutines
 
 import io.skrastrek.aws.lambda.kotlin.core.NodeLambdaContext
 import io.skrastrek.aws.lambda.kotlin.core.asContext
+import io.skrastrek.aws.lambda.kotlin.core.handleNodeEvent
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.promise
-import kotlinx.io.Buffer
-import kotlinx.io.readString
-import kotlinx.io.writeString
 import kotlin.js.Promise
 
 /**
@@ -25,7 +23,5 @@ fun SuspendingRequestStreamHandler.handleNode(
 ): Promise<Any?> =
     // GlobalScope: the runtime owns the invocation's lifetime and awaits the returned Promise.
     GlobalScope.promise {
-        val output = Buffer()
-        handle(Buffer().apply { writeString(JSON.stringify(event).unsafeCast<String?>() ?: "null") }, output, context.asContext())
-        output.readString().takeIf { it.isNotEmpty() }?.let { JSON.parse<Any?>(it) }
+        handleNodeEvent(event) { input, output -> handle(input, output, context.asContext()) }
     }

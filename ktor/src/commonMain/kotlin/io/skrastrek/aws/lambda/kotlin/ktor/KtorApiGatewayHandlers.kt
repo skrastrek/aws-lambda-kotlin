@@ -44,16 +44,13 @@ open class KtorApiGatewayProxyV1Handler(
         context: Context,
     ): ApiGatewayProxyV1Result {
         val response =
-            server.handle(input.toHttpRequest()) {
-                put(LambdaContextKey, context)
-                put(ApiGatewayProxyV1EventKey, input)
-            }
-        val body = response.encodedBody()
+            server.handle(input.toHttpRequest(), context) { put(ApiGatewayProxyV1EventKey, input) }
+        val (body, isBase64Encoded) = response.encodedBody()
         return ApiGatewayProxyV1Result(
             statusCode = response.status.value,
             multiValueHeaders = response.headers.entries().associate { it.key to it.value },
-            body = body?.first,
-            isBase64Encoded = body?.second ?: false,
+            body = body,
+            isBase64Encoded = isBase64Encoded,
         )
     }
 }
@@ -79,11 +76,8 @@ open class KtorApiGatewayProxyV2Handler(
         context: Context,
     ): ApiGatewayProxyV2Result {
         val response =
-            server.handle(input.toHttpRequest()) {
-                put(LambdaContextKey, context)
-                put(ApiGatewayProxyV2EventKey, input)
-            }
-        val body = response.encodedBody()
+            server.handle(input.toHttpRequest(), context) { put(ApiGatewayProxyV2EventKey, input) }
+        val (body, isBase64Encoded) = response.encodedBody()
         // Payload 2.0 has no multi-value headers: values are comma-joined, and cookies get their own field.
         return ApiGatewayProxyV2Result(
             statusCode = response.status.value,
@@ -93,29 +87,20 @@ open class KtorApiGatewayProxyV2Handler(
                     .filterNot { it.key.equals(HttpHeaders.SetCookie, ignoreCase = true) }
                     .associate { it.key to it.value.joinToString(",") },
             cookies = response.headers.getAll(HttpHeaders.SetCookie).orEmpty(),
-            body = body?.first,
-            isBase64Encoded = body?.second ?: false,
+            body = body,
+            isBase64Encoded = isBase64Encoded,
         )
     }
 }
 
 private fun ApiGatewayProxyV1Event.toHttpRequest(): LambdaHttpRequest {
-    val headers =
-        HeadersBuilder().apply {
-            // multiValueHeaders is a superset of headers whenever API Gateway sends it.
-            if (multiValueHeaders.isNotEmpty()) {
-                multiValueHeaders.forEach { (k, v) -> appendAll(k, v) }
-            } else {
-                headers.forEach { (k, v) -> append(k, v) }
-            }
-        }
+    // The multi-value maps are a superset of the single-value ones whenever API Gateway sends them.
+    val headers = HeadersBuilder().apply { multiValueHeaders.ifEmptyUse(headers).forEach { (k, v) -> appendAll(k, v) } }
     // API Gateway decodes the query string; re-encode it so both payload formats reach Ktor the same way.
     val query =
         ParametersBuilder().apply {
-            if (multiValueQueryStringParameters.isNotEmpty()) {
-                multiValueQueryStringParameters.forEach { (k, v) -> appendAll(k, v) }
-            } else {
-                queryStringParameters.forEach { (k, v) -> append(k, v) }
+            multiValueQueryStringParameters.ifEmptyUse(queryStringParameters).forEach { (k, v) ->
+                appendAll(k, v)
             }
         }
     return LambdaHttpRequest(
@@ -146,6 +131,11 @@ private fun ApiGatewayProxyV2Event.toHttpRequest(): LambdaHttpRequest {
     )
 }
 
+private fun Map<String, List<String>>.ifEmptyUse(singleValues: Map<String, String>) =
+    ifEmpty {
+        singleValues.mapValues { listOf(it.value) }
+    }
+
 private fun decodeBody(
     body: String?,
     isBase64Encoded: Boolean,
@@ -156,9 +146,9 @@ private fun decodeBody(
         else -> body.encodeToByteArray()
     }
 
-/** The body as API Gateway expects it: valid UTF-8 as text, anything else as base64. Null when empty. */
-private fun LambdaHttpResponse.encodedBody(): Pair<String, Boolean>? {
-    if (body.isEmpty()) return null
+/** The body as API Gateway expects it, paired with `isBase64Encoded`: valid UTF-8 as text, anything else as base64. */
+private fun LambdaHttpResponse.encodedBody(): Pair<String?, Boolean> {
+    if (body.isEmpty()) return null to false
     return try {
         body.decodeToString(throwOnInvalidSequence = true) to false
     } catch (_: CharacterCodingException) {

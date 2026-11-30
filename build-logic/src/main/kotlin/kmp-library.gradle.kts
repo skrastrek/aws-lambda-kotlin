@@ -38,11 +38,16 @@ kotlin {
 
     // concurrentMain: code shared by the multithreaded targets (JVM and native), where
     // Dispatchers.IO and runBlocking exist. JS, added by kmp-library-js, sits outside it.
+    // nonJvmMain: code shared by the targets without the managed Java runtime's interfaces.
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
         common {
             group("concurrent") {
                 withJvm()
+                group("native")
+            }
+            group("nonJvm") {
+                withJs()
                 group("native")
             }
         }
