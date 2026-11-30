@@ -32,7 +32,7 @@ object Greeter : DurableHandler<String, String> {
 }
 ```
 
-The handler checkpoints through the Lambda API with the execution role's credentials; override `durableExecutionClient` to change that. It deploys like any other suspending handler on every target.
+The handler checkpoints through the Lambda API with the execution role's credentials; override `durableExecutionClient` to change that. Override `plugins` to observe the execution with `DurableExecutionPlugin`s; their hooks receive the invocation's request id. It deploys like any other suspending handler on every target.
 
 ## Kotlin/Native
 

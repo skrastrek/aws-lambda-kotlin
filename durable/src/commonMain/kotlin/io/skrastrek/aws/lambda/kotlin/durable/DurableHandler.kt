@@ -4,6 +4,7 @@ import io.skrastrek.aws.durable.execution.DurableContext
 import io.skrastrek.aws.durable.execution.DurableExecutionClient
 import io.skrastrek.aws.durable.execution.DurableExecutionInvocationInput
 import io.skrastrek.aws.durable.execution.DurableExecutionInvocationOutput
+import io.skrastrek.aws.durable.execution.DurableExecutionPlugin
 import io.skrastrek.aws.durable.execution.LambdaDurableExecutionClient
 import io.skrastrek.aws.durable.execution.Serdes
 import io.skrastrek.aws.durable.execution.runDurableExecution
@@ -33,6 +34,9 @@ interface DurableHandler<I, O> : SuspendingRequestHandler<DurableExecutionInvoca
     /** Whether [DurableContext.logger] also logs while replaying. */
     val logDuringReplay: Boolean get() = false
 
+    /** Observe the execution, for tracing, metrics or logging. */
+    val plugins: List<DurableExecutionPlugin> get() = emptyList()
+
     suspend fun handle(
         input: I,
         context: DurableContext,
@@ -45,7 +49,16 @@ interface DurableHandler<I, O> : SuspendingRequestHandler<DurableExecutionInvoca
         input: DurableExecutionInvocationInput,
         context: Context,
     ): DurableExecutionInvocationOutput =
-        runDurableExecution(input, durableExecutionClient, inputSerdes, outputSerdes, logDuringReplay, ::handle)
+        runDurableExecution(
+            input = input,
+            client = durableExecutionClient,
+            inputSerdes = inputSerdes,
+            outputSerdes = outputSerdes,
+            logDuringReplay = logDuringReplay,
+            plugins = plugins,
+            requestId = context.awsRequestId,
+            handler = ::handle,
+        )
 }
 
 private val defaultClient by lazy { LambdaDurableExecutionClient.fromEnvironment() }

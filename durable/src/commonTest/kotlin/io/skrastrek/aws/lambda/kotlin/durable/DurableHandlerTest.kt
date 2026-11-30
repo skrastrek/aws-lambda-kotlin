@@ -57,7 +57,7 @@ class DurableHandlerTest {
                   "CheckpointToken": "token",
                   "InitialExecutionState": {
                     "Operations": [
-                      {"Id": "execution", "Type": "EXECUTION", "Status": "STARTED", "StartTimestamp": 1764496800, "ExecutionDetails": {"InputPayload": "\"World\""}}
+                      {"Id": "execution", "Type": "EXECUTION", "Status": "STARTED", "StartTimestamp": "2026-11-30T10:00:00Z", "ExecutionDetails": {"InputPayload": "\"World\""}}
                     ]
                   }
                 }
