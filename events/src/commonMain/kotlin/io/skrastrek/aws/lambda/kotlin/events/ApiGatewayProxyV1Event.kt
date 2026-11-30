@@ -65,5 +65,6 @@ data class ApiGatewayEventRequestContextV1(
         val accessKey: String? = null,
         val userArn: String? = null,
         val user: String? = null,
+        val sourceIp: String? = null,
     )
 }

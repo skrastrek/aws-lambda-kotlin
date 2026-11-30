@@ -15,5 +15,6 @@ include(
     "coroutines",
     "events",
     "events-coroutines",
+    "ktor",
     "runtime",
 )
