@@ -1,6 +1,23 @@
 # aws-lambda-kotlin
 Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. The `runtime` module has no `js` target: the Node.js Lambda runtime polls for events itself.
 
+## Ktor
+
+The `ktor` module serves API Gateway proxy events with a Ktor application, in-process and without sockets:
+
+```kotlin
+fun Application.module() {
+    routing {
+        get("/hello/{name}") { call.respondText("Hello ${call.parameters["name"]}") }
+    }
+}
+
+// HTTP API (payload 2.0); use KtorApiGatewayProxyV1Handler for REST APIs (payload 1.0).
+class Handler : KtorApiGatewayProxyV2Handler(Application::module)
+```
+
+The handler is an ordinary suspending handler, so it deploys like any other on every target. Routes reach the invocation via `call.lambdaContext` and the raw event via `call.attributes[ApiGatewayProxyV2EventKey]`. Response bodies that are valid UTF-8 go back as text, anything else as base64. WebSockets and streaming responses are not supported.
+
 ## Kotlin/Native
 
 Build a Linux executable and start the custom runtime from `main`:
