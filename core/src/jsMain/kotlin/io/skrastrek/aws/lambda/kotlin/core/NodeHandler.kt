@@ -1,6 +1,8 @@
 package io.skrastrek.aws.lambda.kotlin.core
 
 import kotlinx.io.Buffer
+import kotlinx.io.Sink
+import kotlinx.io.Source
 import kotlinx.io.readString
 import kotlinx.io.writeString
 
@@ -34,16 +36,22 @@ fun NodeLambdaContext.asContext(): Context = NodeContextAdapter(this)
 fun RequestStreamHandler.handleNode(
     event: Any?,
     context: NodeLambdaContext,
+): Any? = handleNodeEvent(event) { input, output -> handle(input, output, context.asContext()) }
+
+/**
+ * Passes the Node.js runtime's parsed [event] to [handle] as JSON text, and parses what [handle]
+ * writes back. An empty output becomes `undefined`, which Lambda returns as `null`.
+ *
+ * Inline so handlers of any style, suspending ones included, share this conversion.
+ */
+inline fun handleNodeEvent(
+    event: Any?,
+    handle: (input: Source, output: Sink) -> Unit,
 ): Any? {
     val output = Buffer()
-    handle(jsonSource(event), output, context.asContext())
-    return parseJsonOutput(output)
+    handle(Buffer().apply { writeString(JSON.stringify(event).unsafeCast<String?>() ?: "null") }, output)
+    return output.readString().takeIf { it.isNotEmpty() }?.let { JSON.parse(it) }
 }
-
-private fun jsonSource(event: Any?) = Buffer().apply { writeString(JSON.stringify(event).unsafeCast<String?>() ?: "null") }
-
-/** An empty output becomes `undefined`, which Lambda returns as `null`. */
-private fun parseJsonOutput(output: Buffer): Any? = output.readString().takeIf { it.isNotEmpty() }?.let { JSON.parse(it) }
 
 private class NodeContextAdapter(
     private val delegate: NodeLambdaContext,

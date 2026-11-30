@@ -27,6 +27,7 @@ import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.toByteArray
+import io.skrastrek.aws.lambda.kotlin.core.Context
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -65,6 +66,7 @@ internal class KtorLambdaServer(
 
     suspend fun handle(
         request: LambdaHttpRequest,
+        context: Context,
         attributes: Attributes.() -> Unit,
     ): LambdaHttpResponse {
         startMutex.withLock {
@@ -73,7 +75,10 @@ internal class KtorLambdaServer(
                 started = true
             }
         }
-        return server.engine.handle(request, attributes)
+        return server.engine.handle(request) {
+            put(LambdaContextKey, context)
+            attributes()
+        }
     }
 }
 
