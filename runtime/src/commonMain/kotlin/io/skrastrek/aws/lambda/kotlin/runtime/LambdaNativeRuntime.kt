@@ -1,5 +1,6 @@
 package io.skrastrek.aws.lambda.kotlin.runtime
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.skrastrek.aws.lambda.kotlin.core.Context
 import io.skrastrek.aws.lambda.kotlin.core.LambdaLogger
 import io.skrastrek.aws.lambda.kotlin.core.RequestStreamHandler
@@ -9,8 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.io.Buffer
 import kotlinx.io.Sink
 import kotlinx.io.readByteArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
 private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/2018-06-01/runtime"
@@ -18,9 +18,19 @@ private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/20
 /** Called with an exception the handler threw, before it is reported to the Runtime API. */
 typealias UnhandledExceptionListener = (exception: Exception, context: Context) -> Unit
 
-/** The default [UnhandledExceptionListener]: logs the stack trace through the context's logger. */
+/** The kotlin-logging logger [logUnhandledException] writes through; configure its output in your logging setup. */
+const val RUNTIME_LOGGER_NAME = "io.skrastrek.aws.lambda.kotlin.runtime.LambdaNativeRuntime"
+
+/**
+ * The default [UnhandledExceptionListener]: logs the exception at ERROR through kotlin-logging, with the request id
+ * as payload, so the application's logging setup decides the format.
+ */
 val logUnhandledException: UnhandledExceptionListener = { e, context ->
-    context.logger.log("Unhandled exception in Lambda handler: ${e.stackTraceToString()}")
+    KotlinLogging.logger(RUNTIME_LOGGER_NAME).atError {
+        message = "Unhandled exception in Lambda handler"
+        cause = e
+        payload = mapOf("requestId" to context.awsRequestId)
+    }
 }
 
 /**
@@ -30,7 +40,7 @@ val logUnhandledException: UnhandledExceptionListener = { e, context ->
  * handlers are used as-is, so an invocation that awaits IO releases its thread.
  *
  * A handler exception is passed to `onUnhandledException`, then reported to the Runtime API. The
- * default, [logUnhandledException], prints a multi-line stack trace; pass your own listener to log
+ * default, [logUnhandledException], logs it through kotlin-logging; pass your own listener to handle
  * it differently, or `{ _, _ -> }` to log nothing.
  */
 sealed class LambdaNativeRuntime(
@@ -48,14 +58,9 @@ sealed class LambdaNativeRuntime(
                 try {
                     respond(invocation, context)
                 } catch (e: Exception) {
-                    onUnhandledException(e, context)
-                    client.error(
-                        invocation.requestId,
-                        buildJsonObject {
-                            put("errorMessage", e.message ?: "Unknown error")
-                            put("errorType", e::class.qualifiedName ?: "Unknown")
-                        }.toString(),
-                    )
+                    // A listener that throws must not stop the error report, or the runtime loop with it.
+                    runCatching { onUnhandledException(e, context) }
+                    client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
                 }
             }
         }
