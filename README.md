@@ -1,5 +1,5 @@
 # aws-lambda-kotlin
-Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. The `runtime` module has no `js` target: the Node.js Lambda runtime polls for events itself. Nor has `durable`.
+Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. `runtime` and `durable` target `jvm`, `linuxX64`, `linuxArm64` and `macosArm64`.
 
 ## Ktor
 
