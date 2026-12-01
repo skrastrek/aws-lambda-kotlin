@@ -37,8 +37,10 @@ kotlin {
 ```
 
 ```kotlin
-fun main() = LambdaNativeRuntime.BufferedResponse(MyHandler()).start()
+fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.BufferedResponse(MyHandler()) }.start()
 ```
+
+`init` reports an exception thrown while building the handler to the Runtime API's init error endpoint, so Lambda records its type and message instead of `Runtime.ExitError`.
 
 Deploy the resulting `bootstrap.kexe` as `bootstrap` on the `provided.al2023` runtime.
 
