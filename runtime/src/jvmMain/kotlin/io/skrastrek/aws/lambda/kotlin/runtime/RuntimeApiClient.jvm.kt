@@ -70,6 +70,14 @@ internal actual class RuntimeApiClient actual constructor(
         "Lambda-Runtime-Function-Error-Type" to "Unhandled",
     )
 
+    actual suspend fun initError(json: String) =
+        post(
+            "init/error",
+            BodyPublishers.ofString(json),
+            "Content-Type" to "application/json",
+            "Lambda-Runtime-Function-Error-Type" to "Unhandled",
+        )
+
     private suspend fun post(
         path: String,
         body: BodyPublisher,

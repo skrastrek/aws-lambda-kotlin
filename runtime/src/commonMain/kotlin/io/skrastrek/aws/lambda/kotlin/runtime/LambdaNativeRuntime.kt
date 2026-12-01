@@ -70,6 +70,31 @@ sealed class LambdaNativeRuntime(
         context: Context,
     )
 
+    companion object {
+        /**
+         * Runs [create], which builds the runtime and its handler. An exception is logged, reported to the Runtime
+         * API's init error endpoint and rethrown to end the process: Lambda then records its type and message,
+         * where a bare exit records only `Runtime.ExitError`.
+         *
+         * ```
+         * fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.BufferedResponse(MyHandler()) }.start()
+         * ```
+         */
+        fun <R : LambdaNativeRuntime> init(
+            runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
+            create: () -> R,
+        ): R =
+            try {
+                create()
+            } catch (e: Exception) {
+                KotlinLogging.logger(RUNTIME_LOGGER_NAME).error(e) { "Lambda handler failed to initialise" }
+                runBlocking {
+                    RuntimeApiClient(runtimeApiBaseUrl).initError(Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
+                }
+                throw e
+            }
+    }
+
     class BufferedResponse(
         handler: SuspendingRequestStreamHandler,
         runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
@@ -140,6 +165,8 @@ internal expect class RuntimeApiClient(
         requestId: String,
         json: String,
     )
+
+    suspend fun initError(json: String)
 }
 
 internal expect fun getenv(name: String): String?

@@ -90,6 +90,13 @@ internal actual class RuntimeApiClient actual constructor(
             setBody(TextContent(json, ContentType.Application.Json))
         }
     }
+
+    actual suspend fun initError(json: String) {
+        http.post("$baseUrl/init/error") {
+            header("Lambda-Runtime-Function-Error-Type", "Unhandled")
+            setBody(TextContent(json, ContentType.Application.Json))
+        }
+    }
 }
 
 private class ChannelSink(
