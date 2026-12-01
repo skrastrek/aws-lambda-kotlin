@@ -10,10 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.io.Buffer
 import kotlinx.io.Sink
 import kotlinx.io.readByteArray
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
 private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/2018-06-01/runtime"
@@ -63,16 +60,7 @@ sealed class LambdaNativeRuntime(
                 } catch (e: Exception) {
                     // A listener that throws must not stop the error report, or the runtime loop with it.
                     runCatching { onUnhandledException(e, context) }
-                    client.error(
-                        invocation.requestId,
-                        buildJsonObject {
-                            put("errorMessage", e.message ?: "Unknown error")
-                            put("errorType", e::class.qualifiedName ?: "Unknown")
-                            putJsonArray("stackTrace") {
-                                e.stackTraceToString().lines().filter { it.isNotBlank() }.forEach { add(it.trim()) }
-                            }
-                        }.toString(),
-                    )
+                    client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
                 }
             }
         }
