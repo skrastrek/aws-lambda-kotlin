@@ -24,8 +24,9 @@ Base URLs:
 | rest-authorizer-request.go.json | GO apigw-custom-auth-request-type-request.json | |
 | http-api-v2-authorizer.powertools-ts.json | PTS apigw-http/authorizer-request.json | observed payload (#2624); has identitySource |
 | http-api-v2-authorizer.go.json | GO apigw-v2-custom-authorizer-v2-request.json | has identitySource |
-| http-api-authorizer-payload-v1.go.json | GO apigw-v2-custom-authorizer-v1-request.json | HTTP API authorizer, payload format 1.0: identitySource is a comma-joined STRING, plus authorizationToken |
 
 No unmodified fixture WITHOUT identitySource exists in any of these libraries. The evidence for null is
 powertools-lambda-typescript issue #3483 and powertools-lambda-python #5879/#5880, which test it by setting
 `identitySource = None` on a copy of the fixture.
+
+Licences: aws/aws-lambda-go is Apache-2.0; aws-powertools/powertools-lambda-typescript and powertools-lambda-python are MIT-0.
