@@ -1,5 +1,5 @@
 # aws-lambda-kotlin
-Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. The `runtime` module has no `js` target: the Node.js Lambda runtime polls for events itself. Nor has `durable`: aws-durable-execution-sdk-kotlin calls the Lambda API through the AWS SDK for Kotlin, which has no JS target.
+Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. The `runtime` module has no `js` target: the Node.js Lambda runtime polls for events itself. Nor has `durable`.
 
 ## Ktor
 
