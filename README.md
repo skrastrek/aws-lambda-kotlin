@@ -1,5 +1,5 @@
 # aws-lambda-kotlin
-Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. The `runtime` module has no `js` target: the Node.js Lambda runtime polls for events itself.
+Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. The `runtime` module has no `js` target: the Node.js Lambda runtime polls for events itself. Nor has `durable`: aws-durable-execution-sdk-kotlin calls the Lambda API through the AWS SDK for Kotlin, which has no JS target.
 
 ## Ktor
 
@@ -32,7 +32,7 @@ object Greeter : DurableHandler<String, String> {
 }
 ```
 
-The handler checkpoints through the Lambda API with the execution role's credentials; override `durableExecutionClient` to change that. Override `plugins` to observe the execution with `DurableExecutionPlugin`s; their hooks receive the invocation's request id. It deploys like any other suspending handler on every target.
+The handler checkpoints through the AWS SDK for Kotlin's `LambdaClient`, in the function's region with the default credential chain; override `durableExecutionClient` to change that. Override `plugins` to observe the execution with `DurableExecutionPlugin`s; their hooks receive the invocation's request id. It deploys like any other suspending handler on the JVM and Kotlin/Native.
 
 ## Kotlin/Native
 
