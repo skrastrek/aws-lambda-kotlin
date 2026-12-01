@@ -35,6 +35,7 @@ internal actual class RuntimeApiClient actual constructor(
                 deadlineMs = headers.firstValue("Lambda-Runtime-Deadline-Ms").getOrNull()?.toLong(),
                 invokedFunctionArn = headers.firstValue("Lambda-Runtime-Invoked-Function-Arn").getOrNull(),
                 body = response.body(),
+                traceId = headers.firstValue("Lambda-Runtime-Trace-Id").getOrNull(),
             )
         }
 
@@ -92,3 +93,15 @@ internal actual class RuntimeApiClient actual constructor(
 }
 
 internal actual fun getenv(name: String): String? = System.getenv(name)
+
+internal actual fun setTraceId(traceId: String?) {
+    if (traceId ==
+        null
+    ) {
+        System.clearProperty("com.amazonaws.xray.traceHeader")
+    } else {
+        System.setProperty("com.amazonaws.xray.traceHeader", traceId)
+    }
+}
+
+internal actual fun isFatal(e: Throwable): Boolean = e is VirtualMachineError || e is java.io.IOError

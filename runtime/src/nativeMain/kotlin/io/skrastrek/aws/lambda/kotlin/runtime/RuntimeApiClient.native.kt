@@ -41,6 +41,7 @@ internal actual class RuntimeApiClient actual constructor(
             deadlineMs = response.headers["Lambda-Runtime-Deadline-Ms"]?.toLong(),
             invokedFunctionArn = response.headers["Lambda-Runtime-Invoked-Function-Arn"],
             body = response.bodyAsBytes(),
+            traceId = response.headers["Lambda-Runtime-Trace-Id"],
         )
     }
 
@@ -118,3 +119,10 @@ private class ChannelSink(
 
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun getenv(name: String): String? = platform.posix.getenv(name)?.toKString()
+
+@OptIn(ExperimentalForeignApi::class)
+internal actual fun setTraceId(traceId: String?) {
+    if (traceId == null) platform.posix.unsetenv("_X_AMZN_TRACE_ID") else platform.posix.setenv("_X_AMZN_TRACE_ID", traceId, 1)
+}
+
+internal actual fun isFatal(e: Throwable): Boolean = false

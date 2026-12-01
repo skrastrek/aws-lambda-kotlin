@@ -16,7 +16,7 @@ import kotlin.time.Clock
 private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/2018-06-01/runtime"
 
 /** Called with an exception the handler threw, before it is reported to the Runtime API. */
-typealias UnhandledExceptionListener = (exception: Exception, context: Context) -> Unit
+typealias UnhandledExceptionListener = (exception: Throwable, context: Context) -> Unit
 
 /** The kotlin-logging logger [logUnhandledException] writes through; configure its output in your logging setup. */
 const val RUNTIME_LOGGER_NAME = "io.skrastrek.aws.lambda.kotlin.runtime.LambdaNativeRuntime"
@@ -54,13 +54,18 @@ sealed class LambdaNativeRuntime(
         runBlocking {
             while (true) {
                 val invocation = client.next()
+                setTraceId(invocation.traceId)
                 val context = InvocationContext(invocation)
                 try {
                     respond(invocation, context)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // A handler's Error (NotImplementedError from TODO(), StackOverflowError) is reported as an
+                    // Exception is: uncaught, it would end the process with only Runtime.ExitError recorded.
                     // A listener that throws must not stop the error report, or the runtime loop with it.
                     runCatching { onUnhandledException(e, context) }
                     client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
+                    // As AWS's Java runtime client does: after a fatal error the process is not fit to run another invocation.
+                    if (isFatal(e)) throw e
                 }
             }
         }
@@ -86,7 +91,7 @@ sealed class LambdaNativeRuntime(
         ): R =
             try {
                 create()
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 KotlinLogging.logger(RUNTIME_LOGGER_NAME).error(e) { "Lambda handler failed to initialise" }
                 runBlocking {
                     RuntimeApiClient(runtimeApiBaseUrl).initError(Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
@@ -139,6 +144,8 @@ internal class Invocation(
     val deadlineMs: Long?,
     val invokedFunctionArn: String?,
     val body: ByteArray,
+    /** The X-Ray trace header, `Lambda-Runtime-Trace-Id`. */
+    val traceId: String? = null,
 ) {
     fun event() = Buffer().apply { write(body) }
 }
@@ -170,6 +177,16 @@ internal expect class RuntimeApiClient(
 }
 
 internal expect fun getenv(name: String): String?
+
+/**
+ * Hands the invocation's trace header to tracing SDKs in the function, or clears the previous invocation's: the
+ * `_X_AMZN_TRACE_ID` environment variable on Native, as the Runtime API docs ask of a custom runtime, and the
+ * `com.amazonaws.xray.traceHeader` system property on the JVM, as AWS's Java runtime client sets it.
+ */
+internal expect fun setTraceId(traceId: String?)
+
+/** A JVM VirtualMachineError or IOError: the process should end after the error is reported. */
+internal expect fun isFatal(e: Throwable): Boolean
 
 private class InvocationContext(
     private val invocation: Invocation,

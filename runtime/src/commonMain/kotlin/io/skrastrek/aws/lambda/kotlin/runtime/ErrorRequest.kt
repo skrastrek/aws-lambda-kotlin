@@ -10,7 +10,7 @@ internal data class ErrorRequest(
     val stackTrace: List<String>,
 ) {
     companion object {
-        fun of(e: Exception) =
+        fun of(e: Throwable) =
             ErrorRequest(
                 errorMessage = e.message ?: "Unknown error",
                 errorType = e::class.qualifiedName ?: "Unknown",
