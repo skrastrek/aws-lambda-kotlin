@@ -1,6 +1,6 @@
 package io.skrastrek.aws.lambda.kotlin.events
 
-typealias DynamoDbAttributes = Map<String, AttributeValue>
+typealias DynamoDbAttributes = Map<String, DynamoDbAttributeValue>
 
 fun DynamoDbAttributes.boolean(attributeName: String): Boolean = getValue(attributeName).bool!!
 

@@ -24,7 +24,8 @@ data class ApiGatewayAuthorizerV2Event(
     val version: String,
     val type: String,
     val routeArn: String,
-    val identitySource: List<String>,
+    /** Null when the authorizer has no identity source configured. */
+    val identitySource: List<String>? = null,
     val routeKey: String,
     val rawPath: String,
     val rawQueryString: String,

@@ -82,13 +82,14 @@ data class ApiGatewayEventRequestContextV2(
 
     @Serializable
     data class Iam(
-        val accessKey: String,
-        val accountId: String,
-        val callerId: String,
-        val cognitoIdentity: CognitoIdentity,
-        val principalOrgId: String,
-        val userArn: String,
-        val userId: String,
+        val accessKey: String? = null,
+        val accountId: String? = null,
+        val callerId: String? = null,
+        /** Null for a caller that is not a Cognito identity; absent from Function URL events. */
+        val cognitoIdentity: CognitoIdentity? = null,
+        val principalOrgId: String? = null,
+        val userArn: String? = null,
+        val userId: String? = null,
     )
 
     @Serializable
