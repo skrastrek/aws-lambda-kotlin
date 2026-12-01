@@ -41,7 +41,7 @@ data class SqsAttributes(
     @SerialName("ApproximateReceiveCount")
     val approximateReceiveCount: Int,
     @SerialName("SentTimestamp")
-    val sentTimestamp: InstantAsEpochSeconds,
+    val sentTimestamp: InstantAsEpochMillisString,
     @SerialName("SequenceNumber")
     val sequenceNumber: String? = null,
     @SerialName("MessageGroupId")
@@ -51,7 +51,7 @@ data class SqsAttributes(
     @SerialName("SenderId")
     val senderId: String,
     @SerialName("ApproximateFirstReceiveTimestamp")
-    val approximateFirstReceiveTimestamp: InstantAsEpochSeconds,
+    val approximateFirstReceiveTimestamp: InstantAsEpochMillisString,
 )
 
 typealias MessageAttributes = Map<String, MessageAttribute>

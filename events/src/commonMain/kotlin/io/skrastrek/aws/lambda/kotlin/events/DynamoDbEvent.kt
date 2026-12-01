@@ -4,6 +4,7 @@ import io.skrastrek.aws.lambda.kotlin.core.HandlerSerializers
 import io.skrastrek.aws.lambda.kotlin.core.RequestHandler
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.io.encoding.Base64
 
 interface DynamoDbEventSerializers : HandlerSerializers<DynamoDbEvent, BatchEventResponse> {
     override val deserializer get() = DynamoDbEvent.serializer()
@@ -26,21 +27,23 @@ data class DynamoDbStreamRecord(
     val eventSourceArn: String,
     @SerialName("eventID")
     val eventId: String,
-    val eventName: EventName,
+    val eventName: DynamoDbEventName,
     val eventVersion: String,
     val eventSource: String,
     val awsRegion: String,
     @SerialName("dynamodb")
-    val dynamoDb: StreamRecord,
-    val userIdentity: Identity? = null,
+    val dynamoDb: DynamoDbStreamData,
+    val userIdentity: DynamoDbUserIdentity? = null,
 ) : BatchEventEntry {
     override val itemIdentifier = dynamoDb.sequenceNumber
 }
 
+/** The record's `dynamodb` object: the item change. */
 @Serializable
-data class StreamRecord(
+data class DynamoDbStreamData(
+    /** Epoch seconds, which AWS may send with a fraction (`1693997155.0`). */
     @SerialName("ApproximateCreationDateTime")
-    val approximateCreationDateTime: InstantAsEpochSeconds,
+    val approximateCreationDateTime: InstantAsEpochSeconds? = null,
     @SerialName("Keys")
     val keys: DynamoDbAttributes,
     @SerialName("NewImage")
@@ -52,82 +55,57 @@ data class StreamRecord(
     @SerialName("SizeBytes")
     val sizeBytes: Long,
     @SerialName("StreamViewType")
-    val streamViewType: StreamViewType,
+    val streamViewType: DynamoDbStreamViewType,
 )
 
 @Serializable
-enum class EventName {
+enum class DynamoDbEventName {
     INSERT,
     MODIFY,
     REMOVE,
 }
 
 @Serializable
-enum class StreamViewType {
+enum class DynamoDbStreamViewType {
     KEYS_ONLY,
     NEW_IMAGE,
     NEW_AND_OLD_IMAGES,
     OLD_IMAGE,
 }
 
+/** A DynamoDB attribute value. Binary values arrive base64-encoded; [binary] and [binarySet] decode them. */
 @Serializable
-data class AttributeValue(
+data class DynamoDbAttributeValue(
     @SerialName("S")
     val s: String? = null,
     @SerialName("N")
     val n: String? = null,
+    /** Base64. */
     @SerialName("B")
-    val b: ByteArray? = null,
+    val b: String? = null,
     @SerialName("BOOL")
     val bool: Boolean? = null,
     @SerialName("SS")
     val ss: List<String>? = null,
     @SerialName("NS")
     val ns: List<String>? = null,
+    /** Base64, each. */
     @SerialName("BS")
-    val bs: List<ByteArray>? = null,
+    val bs: List<String>? = null,
     @SerialName("M")
     val m: DynamoDbAttributes? = null,
     @SerialName("L")
-    val l: List<AttributeValue>? = null,
+    val l: List<DynamoDbAttributeValue>? = null,
     @SerialName("NULL")
     val nullValue: Boolean? = null,
 ) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is AttributeValue) return false
+    val binary: ByteArray? get() = b?.let { Base64.decode(it) }
 
-        if (bool != other.bool) return false
-        if (nullValue != other.nullValue) return false
-        if (s != other.s) return false
-        if (n != other.n) return false
-        if (!b.contentEquals(other.b)) return false
-        if (ss != other.ss) return false
-        if (ns != other.ns) return false
-        if (bs != other.bs) return false
-        if (m != other.m) return false
-        if (l != other.l) return false
-
-        return true
-    }
-
-    override fun hashCode(): Int {
-        var result = bool?.hashCode() ?: 0
-        result = 31 * result + (nullValue?.hashCode() ?: 0)
-        result = 31 * result + (s?.hashCode() ?: 0)
-        result = 31 * result + (n?.hashCode() ?: 0)
-        result = 31 * result + (b?.contentHashCode() ?: 0)
-        result = 31 * result + (ss?.hashCode() ?: 0)
-        result = 31 * result + (ns?.hashCode() ?: 0)
-        result = 31 * result + (bs?.hashCode() ?: 0)
-        result = 31 * result + (m?.hashCode() ?: 0)
-        result = 31 * result + (l?.hashCode() ?: 0)
-        return result
-    }
+    val binarySet: List<ByteArray>? get() = bs?.map { Base64.decode(it) }
 }
 
 @Serializable
-data class Identity(
+data class DynamoDbUserIdentity(
     val principalId: String,
     val type: String,
 )

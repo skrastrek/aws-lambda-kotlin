@@ -2,11 +2,12 @@ package io.skrastrek.aws.lambda.kotlin.events
 
 import io.skrastrek.aws.lambda.kotlin.core.HandlerSerializers
 import io.skrastrek.aws.lambda.kotlin.core.RequestHandler
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * The V1 API Gateway customer authorizer event object as described - https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-lambda-authorizer-input.html
- * https://github.com/aws/aws-lambda-java-libs/blob/main/aws-lambda-java-events/src/main/java/com/amazonaws/services/lambda/runtime/events/APIGatewayCustomAuthorizerEvent.java
+ * The REST API Lambda authorizer input, https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-lambda-authorizer-input.html.
+ * One shape per `type`, as aws-lambda-go, Powertools and DefinitelyTyped model it.
  */
 
 interface ApiGatewayAuthorizerV1Serializers : HandlerSerializers<ApiGatewayAuthorizerV1Event, ApiGatewayAuthorizerV1Result> {
@@ -18,19 +19,37 @@ interface ApiGatewayAuthorizerV1RequestHandler :
     RequestHandler<ApiGatewayAuthorizerV1Event, ApiGatewayAuthorizerV1Result>,
     ApiGatewayAuthorizerV1Serializers
 
+/**
+ * A REST API Lambda authorizer event, decoded by its `type`: [Token] for a TOKEN authorizer, [Request] for a REQUEST
+ * authorizer. The two carry different fields; a TOKEN event has only the token and the method ARN.
+ */
 @Serializable
-data class ApiGatewayAuthorizerV1Event(
-    val type: String,
-    val methodArn: String,
-    val resource: String,
-    val path: String,
-    val httpMethod: String,
-    val headers: Map<String, String> = emptyMap(),
-    val queryStringParameters: Map<String, String> = emptyMap(),
-    val pathParameters: Map<String, String> = emptyMap(),
-    val stageVariables: Map<String, String> = emptyMap(),
-    val requestContext: RequestContext,
-) {
+sealed interface ApiGatewayAuthorizerV1Event {
+    val methodArn: String
+
+    @Serializable
+    @SerialName("TOKEN")
+    data class Token(
+        override val methodArn: String,
+        val authorizationToken: String,
+    ) : ApiGatewayAuthorizerV1Event
+
+    @Serializable
+    @SerialName("REQUEST")
+    data class Request(
+        override val methodArn: String,
+        val resource: String,
+        val path: String,
+        val httpMethod: String,
+        val headers: Map<String, String> = emptyMap(),
+        val multiValueHeaders: Map<String, List<String>> = emptyMap(),
+        val queryStringParameters: Map<String, String> = emptyMap(),
+        val multiValueQueryStringParameters: Map<String, List<String>> = emptyMap(),
+        val pathParameters: Map<String, String> = emptyMap(),
+        val stageVariables: Map<String, String> = emptyMap(),
+        val requestContext: RequestContext,
+    ) : ApiGatewayAuthorizerV1Event
+
     @Serializable
     data class RequestContext(
         val path: String,
