@@ -1,5 +1,5 @@
 # aws-lambda-kotlin
-Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `js` (Node.js), `linuxX64`, `linuxArm64`, `macosArm64`. The `runtime` module has no `js` target: the Node.js Lambda runtime polls for events itself.
+Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `linuxX64`, `linuxArm64`.
 
 ## Ktor
 
@@ -32,7 +32,7 @@ object Greeter : DurableHandler<String, String> {
 }
 ```
 
-The handler checkpoints through the Lambda API with the execution role's credentials; override `durableExecutionClient` to change that. Override `plugins` to observe the execution with `DurableExecutionPlugin`s; their hooks receive the invocation's request id. It deploys like any other suspending handler on every target.
+The handler checkpoints through the AWS SDK for Kotlin's `LambdaClient`, in the function's region with the default credential chain; override `durableExecutionClient` to change that. Override `plugins` to observe the execution with `DurableExecutionPlugin`s; their hooks receive the invocation's request id. It deploys like any other suspending handler on the JVM and Kotlin/Native.
 
 ## Kotlin/Native
 
@@ -58,24 +58,3 @@ fun main() = LambdaNativeRuntime.BufferedResponse(MyHandler()).start()
 
 Deploy the resulting `bootstrap.kexe` as `bootstrap` on the `provided.al2023` runtime.
 
-## Node.js
-
-Export a function that delegates to your handler and deploy the compiled output on a `nodejs` runtime, with `<module>.handler` as the handler:
-
-```kotlin
-// build.gradle.kts
-kotlin {
-    js {
-        nodejs()
-        binaries.library()
-        useCommonJs()
-    }
-}
-```
-
-```kotlin
-@JsExport
-fun handler(event: Any?, context: NodeLambdaContext): Promise<Any?> = MyHandler.handleNode(event, context)
-```
-
-Blocking handlers return the result directly instead of a `Promise`.

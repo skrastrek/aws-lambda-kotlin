@@ -55,7 +55,7 @@ internal class LambdaHttpResponse(
  * Runs a Ktor application in-process: no sockets, every request comes from [handle].
  *
  * The application starts on the first request rather than on construction, since Ktor modules are
- * `suspend` and Node.js cannot block to wait for them.
+ * `suspend` and a handler is constructed outside any coroutine.
  */
 internal class KtorLambdaServer(
     module: suspend Application.() -> Unit,
