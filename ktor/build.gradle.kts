@@ -1,5 +1,5 @@
 plugins {
-    id("kmp-library-js")
+    id("kmp-library")
 }
 
 kotlin {
