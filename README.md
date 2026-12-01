@@ -1,5 +1,5 @@
 # aws-lambda-kotlin
-Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `linuxX64`, `linuxArm64`, `macosArm64`.
+Kotlin Multiplatform library for AWS Lambda. Targets: `jvm`, `linuxX64`, `linuxArm64`.
 
 ## Ktor
 
