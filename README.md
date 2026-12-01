@@ -44,3 +44,9 @@ fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.BufferedResponse(MyH
 
 Deploy the resulting `bootstrap.kexe` as `bootstrap` on the `provided.al2023` runtime.
 
+
+A handler that throws, an `Error` such as `NotImplementedError` included, is passed to `onUnhandledException` and reported to the Runtime API's invocation error endpoint. The runtime sets each invocation's X-Ray trace header for tracing SDKs: `_X_AMZN_TRACE_ID` on Kotlin/Native, the `com.amazonaws.xray.traceHeader` system property on the JVM.
+
+### Logging
+
+The runtime logs an unhandled exception, and a failed `init`, through [kotlin-logging](https://github.com/oshai/kotlin-logging) under the logger name `RUNTIME_LOGGER_NAME`, with the request id as payload, so your logging setup decides the format. On Kotlin/Native, set `KotlinLoggingConfiguration.direct.appender` (and `formatter`) to choose it; the default appender prints to stderr. On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines are dropped. Pass your own `onUnhandledException` to handle the exception differently.
