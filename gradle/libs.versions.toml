@@ -9,11 +9,15 @@ maven-publish = "0.37.0"
 # Libs
 aws-lambda-java-core = "1.4.1"
 
+kotlin-logging = "8.0.7"
+
 kotlinx-coroutines = "1.11.0"
 kotlinx-io = "0.9.3"
 kotlinx-serialization = "1.13.0"
 
 ktor = "3.6.2"
+
+slf4j = "2.0.20"
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
@@ -26,6 +30,8 @@ maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publ
 [libraries]
 aws-lambda-java-core = { group = "com.amazonaws", name = "aws-lambda-java-core", version.ref = "aws-lambda-java-core" }
 
+kotlin-logging = { group = "io.github.oshai", name = "kotlin-logging", version.ref = "kotlin-logging" }
+
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 
@@ -37,3 +43,5 @@ kotlinx-serialization-json-io = { group = "org.jetbrains.kotlinx", name = "kotli
 ktor-client-cio = { group = "io.ktor", name = "ktor-client-cio", version.ref = "ktor" }
 ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }
 ktor-server-cio ={ group = "io.ktor", name = "ktor-server-cio", version.ref = "ktor" }
+
+slf4j-api = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4j" }
