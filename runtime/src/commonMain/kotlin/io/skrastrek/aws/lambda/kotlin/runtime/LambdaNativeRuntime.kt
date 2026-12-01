@@ -10,7 +10,6 @@ import kotlinx.io.Buffer
 import kotlinx.io.Sink
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import kotlin.time.Clock
 
 private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/2018-06-01/runtime"
@@ -18,9 +17,9 @@ private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/20
 /** Called with an exception the handler threw, before it is reported to the Runtime API. */
 typealias UnhandledExceptionListener = (exception: Exception, context: Context) -> Unit
 
-/** The default [UnhandledExceptionListener]: logs the stack trace through the context's logger. */
+/** The default [UnhandledExceptionListener]: writes one ERROR line with the exception's type, message and stack trace. */
 val logUnhandledException: UnhandledExceptionListener = { e, context ->
-    context.logger.log("Unhandled exception in Lambda handler: ${e.stackTraceToString()}")
+    println(logLine("ERROR", "Unhandled exception in Lambda handler", context.awsRequestId, e))
 }
 
 /**
@@ -30,8 +29,8 @@ val logUnhandledException: UnhandledExceptionListener = { e, context ->
  * handlers are used as-is, so an invocation that awaits IO releases its thread.
  *
  * A handler exception is passed to `onUnhandledException`, then reported to the Runtime API. The
- * default, [logUnhandledException], prints a multi-line stack trace; pass your own listener to log
- * it differently, or `{ _, _ -> }` to log nothing.
+ * default, [logUnhandledException], writes it as one JSON line; pass your own listener to log it
+ * differently, or `{ _, _ -> }` to log nothing.
  */
 sealed class LambdaNativeRuntime(
     protected val handler: SuspendingRequestStreamHandler,
@@ -51,10 +50,7 @@ sealed class LambdaNativeRuntime(
                     onUnhandledException(e, context)
                     client.error(
                         invocation.requestId,
-                        buildJsonObject {
-                            put("errorMessage", e.message ?: "Unknown error")
-                            put("errorType", e::class.qualifiedName ?: "Unknown")
-                        }.toString(),
+                        buildJsonObject { putError(e) }.toString(),
                     )
                 }
             }
@@ -151,5 +147,5 @@ private class InvocationContext(
     override val memoryLimitInMB get() = getenv("AWS_LAMBDA_FUNCTION_MEMORY_SIZE")?.toInt() ?: 128
     override val remainingTimeInMillis
         get() = ((invocation.deadlineMs ?: 0L) - Clock.System.now().toEpochMilliseconds()).coerceAtLeast(0).toInt()
-    override val logger = LambdaLogger(::println)
+    override val logger = LambdaLogger { println(logLine("INFO", it, invocation.requestId)) }
 }

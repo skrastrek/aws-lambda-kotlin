@@ -121,6 +121,7 @@ class LambdaNativeRuntimeTest {
             val body = capturedErrorBody.await()
             assertTrue(""""errorMessage":"handler error"""" in body)
             assertTrue(""""errorType":"java.lang.RuntimeException"""" in body)
+            assertTrue(""""stackTrace":[""" in body, body)
             assertEquals("Unhandled", capturedErrorType.await())
         }
 
