@@ -18,6 +18,22 @@ class Handler : KtorApiGatewayProxyV2Handler(Application::module)
 
 The handler is an ordinary suspending handler, so it deploys like any other on every target. Routes reach the invocation via `call.lambdaContext` and the raw event via `call.attributes[ApiGatewayProxyV2EventKey]`. Response bodies that are valid UTF-8 go back as text, anything else as base64. WebSockets and streaming responses are not supported.
 
+## Durable functions
+
+The `durable` module runs [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) with [aws-durable-execution-sdk-kotlin](https://github.com/skrastrek/aws-durable-execution-sdk-kotlin):
+
+```kotlin
+object Greeter : DurableHandler<String, String> {
+    override val inputSerdes = jsonSerdes<String>()
+    override val outputSerdes = jsonSerdes<String>()
+
+    override suspend fun handle(input: String, context: DurableContext): String =
+        context.step("greet") { "Hello, $input!" }
+}
+```
+
+The handler checkpoints through the Lambda API with the execution role's credentials; override `durableExecutionClient` to change that. Override `plugins` to observe the execution with `DurableExecutionPlugin`s; their hooks receive the invocation's request id. It deploys like any other suspending handler on every target.
+
 ## Kotlin/Native
 
 Build a Linux executable and start the custom runtime from `main`:
