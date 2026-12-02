@@ -2,13 +2,13 @@ package io.skrastrek.aws.lambda.kotlin.coroutines
 
 import io.skrastrek.aws.lambda.kotlin.core.Context
 import io.skrastrek.aws.lambda.kotlin.core.LambdaLogContext
-import io.skrastrek.aws.lambda.kotlin.core.withLambdaLogContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.io.Sink
 import kotlinx.io.Source
 import kotlinx.io.writeString
+import org.slf4j.MDC
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.Proxy
@@ -19,14 +19,15 @@ import com.amazonaws.services.lambda.runtime.Context as AwsContext
 
 class LambdaLogContextJvmTest {
     @Test
-    fun `asContextElement carries the fields to the thread a coroutine resumes on`() {
+    fun `on the JVM the fields are the MDC and a plain withContext further in keeps them`() {
         val seen =
-            withLambdaLogContext("tenant" to "t-1") {
-                runBlocking { withContext(Dispatchers.IO + LambdaLogContext.asContextElement()) { LambdaLogContext.current() } }
+            runBlocking {
+                withLambdaLogContext(Dispatchers.Default, "orderId" to "o-1") {
+                    withContext(Dispatchers.IO) { MDC.get("orderId") }
+                }
             }
 
-        assertEquals(mapOf("tenant" to "t-1"), seen)
-        assertTrue(LambdaLogContext.current().isEmpty())
+        assertEquals("o-1", seen)
     }
 
     @Test

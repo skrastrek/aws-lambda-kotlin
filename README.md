@@ -67,9 +67,19 @@ Pass another `logging` to choose: `LambdaLogging.Json` or `LambdaLogging.Text` w
 fun main() = LambdaNativeRuntime.init(logging = LambdaLogging.appender(MyAppender)) { LambdaNativeRuntime.BufferedResponse(MyHandler()) }.start()
 ```
 
-**Fields.** Add them with `withLambdaLogContext("tenant" to id) { … }` or a kotlin-logging event's `payload`; in JSON each is a top-level key. Each invocation runs with `requestId` in the context, on Kotlin/Native and through the JVM's managed-runtime entry points alike. `timestamp`, `level`, `message`, `logger`, `thread` and `error` cannot be replaced. The context is per thread:
+**Fields.** Each invocation runs with `requestId` in the log context, on Kotlin/Native and through the JVM's managed-runtime entry points alike. Add your own with `withLambdaLogContext`, or to one line with a kotlin-logging event's `payload`; in JSON each is a top-level key. `timestamp`, `level`, `message`, `logger`, `thread` and `error` cannot be replaced.
 
-- on the JVM, add `LambdaLogContext.asContextElement()` to a coroutine context and it follows the coroutine to every thread: `withContext(Dispatchers.IO + LambdaLogContext.asContextElement()) { … }`;
-- on Kotlin/Native, whose coroutines have no per-thread hook, capture `LambdaLogContext.current()` before switching dispatcher and pass it to `withLambdaLogContext` on the other side. A blocking handler's IO thread gets it already.
+In a coroutine, use `withLambdaLogContext` wherever you would use `withContext`. It switches the same way and carries the context, plus any fields you add, to every thread the block and its child coroutines run on:
 
-On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines are dropped. To write the same JSON line there, call `lambdaJsonLine` from `core` in your encoder.
+```kotlin
+withLambdaLogContext(Dispatchers.IO, "orderId" to order.id) {
+    logger.info { "storing" }   // requestId and orderId, on any IO thread
+    store(order)
+}
+```
+
+Outside coroutines, `withLambdaLogContext("orderId" to id) { … }` adds fields for a block on the current thread.
+
+On the JVM the context is SLF4J's MDC: every SLF4J encoder renders it, and a plain `withContext` keeps it too, as `MDCContext` carries it. On Kotlin/Native, whose coroutines have no per-thread hook, the dispatcher is wrapped to install the context each time a coroutine resumes, so switch with `withLambdaLogContext` rather than `withContext`.
+
+On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines and the context are dropped. To write the same JSON line there, call `lambdaJsonLine` from `core` in your encoder.

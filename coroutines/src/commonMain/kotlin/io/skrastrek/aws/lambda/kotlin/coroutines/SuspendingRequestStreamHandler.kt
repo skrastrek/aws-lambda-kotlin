@@ -1,10 +1,7 @@
 package io.skrastrek.aws.lambda.kotlin.coroutines
 
 import io.skrastrek.aws.lambda.kotlin.core.Context
-import io.skrastrek.aws.lambda.kotlin.core.LambdaLogContext
 import io.skrastrek.aws.lambda.kotlin.core.RequestStreamHandler
-import io.skrastrek.aws.lambda.kotlin.core.withLambdaLogContext
-import kotlinx.coroutines.withContext
 import kotlinx.io.Sink
 import kotlinx.io.Source
 
@@ -37,9 +34,5 @@ private class BlockingRequestStreamHandler(
         input: Source,
         output: Sink,
         context: Context,
-    ) {
-        // The log context is per thread; the IO thread gets the invocation's, `requestId` included.
-        val logContext = LambdaLogContext.current()
-        withContext(ioDispatcher) { withLambdaLogContext(logContext) { delegate.handle(input, output, context) } }
-    }
+    ) = withLambdaLogContext(ioDispatcher) { delegate.handle(input, output, context) }
 }

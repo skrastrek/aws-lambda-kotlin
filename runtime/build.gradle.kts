@@ -4,6 +4,10 @@ plugins {
 
 kotlin {
     sourceSets {
+        // MDC, the JVM log context, keeps nothing without an SLF4J provider that supports it (slf4j-simple does not).
+        jvmTest.dependencies {
+            implementation(libs.logback.classic)
+        }
         commonMain.dependencies {
             api(project(":coroutines"))
             implementation(libs.kotlinx.coroutines.core)

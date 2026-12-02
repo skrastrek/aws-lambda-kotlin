@@ -1,10 +1,10 @@
 package io.skrastrek.aws.lambda.kotlin.coroutines
 
 import io.skrastrek.aws.lambda.kotlin.core.Context
-import io.skrastrek.aws.lambda.kotlin.core.LambdaLogContext
 import io.skrastrek.aws.lambda.kotlin.core.asContext
 import io.skrastrek.aws.lambda.kotlin.core.withLambdaLogContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.slf4j.MDCContext
 import kotlinx.io.Sink
 import kotlinx.io.Source
 import kotlinx.io.asSink
@@ -28,7 +28,7 @@ actual interface SuspendingRequestStreamHandler : AwsRequestStreamHandler {
         output: OutputStream,
         context: AwsContext,
     ) = withLambdaLogContext("requestId" to context.awsRequestId) {
-        runBlocking(LambdaLogContext.asContextElement()) {
+        runBlocking(MDCContext()) {
             val sink = output.asSink().buffered()
             handle(input.asSource().buffered(), sink, context.asContext())
             sink.flush()
