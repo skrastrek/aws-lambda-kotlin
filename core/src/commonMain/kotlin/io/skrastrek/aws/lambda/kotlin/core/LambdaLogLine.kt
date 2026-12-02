@@ -5,6 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
@@ -60,7 +61,7 @@ private class LogLineEnvelope(
     val error: LoggedError? = null,
 )
 
-private val ENVELOPE_KEYS = setOf("timestamp", "level", "message", "logger", "thread", "error")
+private val ENVELOPE_KEYS = LogLineEnvelope.serializer().descriptor.elementNames.toSet()
 
 internal object LambdaLogLineSerializer : KSerializer<LambdaLogLine> {
     override val descriptor: SerialDescriptor = JsonObject.serializer().descriptor

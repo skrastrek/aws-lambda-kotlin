@@ -11,7 +11,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.io.Buffer
 import kotlinx.io.Sink
 import kotlinx.io.readByteArray
-import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
 private fun runtimeApiBaseUrl() = "http://${getenv("AWS_LAMBDA_RUNTIME_API")}/2018-06-01/runtime"
@@ -69,7 +68,7 @@ sealed class LambdaNativeRuntime(
                         if (cause is RuntimeApiException && cause.isNonRecoverable) throw cause
                         // A failure of /error itself ends the process, as in AWS's Java runtime client.
                         if (e !is ResponseStarted) {
-                            client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(cause)))
+                            client.error(invocation.requestId, ErrorRequest.of(cause).toJson())
                         }
                         // As AWS's Java runtime client does: after a fatal error the process is not fit to run another invocation.
                         if (isFatal(cause)) throw cause
@@ -109,7 +108,7 @@ sealed class LambdaNativeRuntime(
                 KotlinLogging.logger(RUNTIME_LOGGER_NAME).error(e) { "Lambda handler failed to initialise" }
                 runBlocking {
                     runCatching {
-                        RuntimeApiClient(runtimeApiBaseUrl).initError(Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
+                        RuntimeApiClient(runtimeApiBaseUrl).initError(ErrorRequest.of(e).toJson())
                     }.onFailure(e::addSuppressed)
                 }
                 throw e

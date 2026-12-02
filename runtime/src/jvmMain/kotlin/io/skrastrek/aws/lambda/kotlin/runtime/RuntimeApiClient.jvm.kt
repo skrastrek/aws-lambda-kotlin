@@ -48,20 +48,14 @@ internal actual class RuntimeApiClient actual constructor(
     actual suspend fun error(
         requestId: String,
         json: String,
-    ) = post(
-        "invocation/$requestId/error",
-        BodyPublishers.ofString(json),
-        "Content-Type" to "application/json",
-        "Lambda-Runtime-Function-Error-Type" to "Unhandled",
-    )
+    ) = postError("invocation/$requestId/error", json)
 
-    actual suspend fun initError(json: String) =
-        post(
-            "init/error",
-            BodyPublishers.ofString(json),
-            "Content-Type" to "application/json",
-            "Lambda-Runtime-Function-Error-Type" to "Unhandled",
-        )
+    actual suspend fun initError(json: String) = postError("init/error", json)
+
+    private suspend fun postError(
+        path: String,
+        json: String,
+    ) = post(path, BodyPublishers.ofString(json), "Content-Type" to "application/json", ERROR_TYPE to "Unhandled")
 
     private suspend fun post(
         path: String,
@@ -99,13 +93,8 @@ private class SocketConnection(
 internal actual fun getenv(name: String): String? = System.getenv(name)
 
 internal actual fun setTraceId(traceId: String?) {
-    if (traceId ==
-        null
-    ) {
-        System.clearProperty("com.amazonaws.xray.traceHeader")
-    } else {
-        System.setProperty("com.amazonaws.xray.traceHeader", traceId)
-    }
+    val key = "com.amazonaws.xray.traceHeader"
+    if (traceId == null) System.clearProperty(key) else System.setProperty(key, traceId)
 }
 
 internal actual fun isFatal(e: Throwable): Boolean = e is VirtualMachineError || e is java.io.IOError

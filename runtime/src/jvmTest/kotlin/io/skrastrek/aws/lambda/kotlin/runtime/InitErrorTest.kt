@@ -1,14 +1,10 @@
 package io.skrastrek.aws.lambda.kotlin.runtime
 
-import com.sun.net.httpserver.HttpServer
 import io.skrastrek.aws.lambda.kotlin.core.Context
 import io.skrastrek.aws.lambda.kotlin.coroutines.SuspendingRequestStreamHandler
 import kotlinx.io.Sink
 import kotlinx.io.Source
-import java.net.InetSocketAddress
-import java.util.concurrent.CompletableFuture
 import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,40 +12,25 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class InitErrorTest {
-    private lateinit var server: HttpServer
-    private val body = CompletableFuture<String>()
-    private val errorType = CompletableFuture<String?>()
-
-    @BeforeTest
-    fun setUp() {
-        server = HttpServer.create(InetSocketAddress(0), 0)
-        server.createContext("/2018-06-01/runtime/init/error") { exchange ->
-            errorType.complete(exchange.requestHeaders.getFirst("Lambda-Runtime-Function-Error-Type"))
-            body.complete(exchange.requestBody.readAllBytes().decodeToString())
-            exchange.sendResponseHeaders(202, -1)
-            exchange.close()
-        }
-        server.start()
-    }
+    private val api = FakeRuntimeApi()
+    private val initError = api.capture("init/error")
 
     @AfterTest
-    fun tearDown() = server.stop(0)
-
-    private fun base() = "http://localhost:${server.address.port}/2018-06-01/runtime"
+    fun tearDown() = api.close()
 
     @Test
     fun `a failing init is reported to the init error endpoint and rethrown`() {
         val thrown =
             assertFailsWith<IllegalStateException> {
-                LambdaNativeRuntime.init(base()) { error("MISSING_TABLE is not set") }
+                LambdaNativeRuntime.init(api.baseUrl) { error("MISSING_TABLE is not set") }
             }
 
         assertEquals("MISSING_TABLE is not set", thrown.message)
-        assertEquals("Unhandled", errorType.get())
-        val posted = body.get()
-        assertTrue(""""errorMessage":"MISSING_TABLE is not set"""" in posted, posted)
-        assertTrue(""""errorType":"java.lang.IllegalStateException"""" in posted, posted)
-        assertTrue(""""stackTrace":[""" in posted, posted)
+        val posted = initError.awaitBlocking()
+        assertEquals("Unhandled", posted.headers.getFirst("Lambda-Runtime-Function-Error-Type"))
+        assertTrue(""""errorMessage":"MISSING_TABLE is not set"""" in posted.body, posted.body)
+        assertTrue(""""errorType":"java.lang.IllegalStateException"""" in posted.body, posted.body)
+        assertTrue(""""stackTrace":[""" in posted.body, posted.body)
     }
 
     @Test
@@ -63,9 +44,8 @@ class InitErrorTest {
                 ) = Unit
             }
 
-        val runtime = LambdaNativeRuntime.init(base()) { LambdaNativeRuntime.BufferedResponse(handler, base()) }
+        LambdaNativeRuntime.init(api.baseUrl) { LambdaNativeRuntime.BufferedResponse(handler, api.baseUrl) }
 
-        assertTrue(runtime is LambdaNativeRuntime.BufferedResponse)
-        assertFalse(body.isDone)
+        assertFalse(initError.isDone)
     }
 }
