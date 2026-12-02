@@ -1,14 +1,9 @@
 package io.skrastrek.aws.lambda.kotlin.runtime
 
 import kotlinx.coroutines.Dispatchers.IO
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.Sink
-import kotlinx.io.asSink
-import kotlinx.io.buffered
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
+import java.net.Socket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -29,6 +24,7 @@ internal actual class RuntimeApiClient actual constructor(
                     HttpRequest.newBuilder(URI.create("$baseUrl/invocation/next")).GET().build(),
                     BodyHandlers.ofByteArray(),
                 )
+            checkStatus("invocation/next", 200, response.statusCode()) { response.body().decodeToString() }
             val headers = response.headers()
             Invocation(
                 requestId = headers.firstValue("Lambda-Runtime-Aws-Request-Id").get(),
@@ -47,19 +43,7 @@ internal actual class RuntimeApiClient actual constructor(
     actual suspend fun respondStreaming(
         requestId: String,
         write: suspend (Sink) -> Unit,
-    ) = coroutineScope {
-        val pipedOutput = PipedOutputStream()
-        val pipedInput = PipedInputStream(pipedOutput, 65536)
-        // Stays on IO: PipedOutputStream.write blocks once the buffer fills, regardless of
-        // whether the handler itself suspends.
-        launch(IO) { pipedOutput.asSink().buffered().use { write(it) } }
-        post(
-            "invocation/$requestId/response",
-            BodyPublishers.ofInputStream { pipedInput },
-            "Lambda-Runtime-Function-Response-Mode" to "streaming",
-            "Content-Type" to "application/vnd.awslambda.http-integration-response",
-        )
-    }
+    ) = postStreaming(baseUrl, requestId, write)
 
     actual suspend fun error(
         requestId: String,
@@ -87,9 +71,29 @@ internal actual class RuntimeApiClient actual constructor(
         withContext(IO) {
             val request = HttpRequest.newBuilder(URI.create("$baseUrl/$path")).POST(body)
             headers.forEach { (name, value) -> request.header(name, value) }
-            http.send(request.build(), BodyHandlers.discarding())
+            val response = http.send(request.build(), BodyHandlers.ofString())
+            checkStatus(path, 202, response.statusCode()) { response.body() }
         }
     }
+}
+
+internal actual suspend fun connect(
+    host: String,
+    port: Int,
+): RawConnection = withContext(IO) { SocketConnection(Socket(host, port)) }
+
+private class SocketConnection(
+    private val socket: Socket,
+) : RawConnection {
+    private val output = socket.getOutputStream().buffered()
+
+    override suspend fun write(bytes: ByteArray) = withContext(IO) { output.write(bytes) }
+
+    override suspend fun flush() = withContext(IO) { output.flush() }
+
+    override suspend fun readLine(): String = withContext(IO) { socket.getInputStream().bufferedReader().readLine().orEmpty() }
+
+    override fun close() = socket.close()
 }
 
 internal actual fun getenv(name: String): String? = System.getenv(name)

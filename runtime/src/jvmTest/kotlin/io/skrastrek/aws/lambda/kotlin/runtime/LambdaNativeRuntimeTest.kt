@@ -18,6 +18,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LambdaNativeRuntimeTest {
@@ -181,37 +183,74 @@ class LambdaNativeRuntimeTest {
             assertEquals("application/vnd.awslambda.http-integration-response", capturedContentType.await())
         }
 
+    private fun respondTo(
+        requestId: String,
+        endpoint: String,
+        status: Int,
+        captured: CompletableDeferred<String> = CompletableDeferred(),
+    ) = captured.also {
+        server.createContext("/2018-06-01/runtime/invocation/$requestId/$endpoint") { exchange ->
+            it.complete(exchange.requestBody.readBytes().decodeToString())
+            exchange.sendResponseHeaders(status, -1)
+            exchange.close()
+        }
+    }
+
     @Test
-    fun `StreamResponse posts to error endpoint on handler exception`() =
+    fun `StreamResponse never posts to the error endpoint once streaming has begun`() =
         runTest {
             val requestId = "req-stream-02"
-            val capturedErrorBody = CompletableDeferred<String>()
-            val capturedErrorType = CompletableDeferred<String>()
-
+            val unhandled = CompletableDeferred<String?>()
             registerNextInvocation(requestId, "{}")
-            server.createContext("/2018-06-01/runtime/invocation/$requestId/response") { exchange ->
-                exchange.requestBody.skip(Long.MAX_VALUE)
-                exchange.sendResponseHeaders(202, -1)
-                exchange.close()
-            }
-            server.createContext("/2018-06-01/runtime/invocation/$requestId/error") { exchange ->
-                capturedErrorBody.complete(exchange.requestBody.readBytes().decodeToString())
-                capturedErrorType.complete(exchange.requestHeaders.getFirst("Lambda-Runtime-Function-Error-Type"))
-                exchange.sendResponseHeaders(202, -1)
-                exchange.close()
+            respondTo(requestId, "response", 202)
+            val error = respondTo(requestId, "error", 202)
+
+            // The second /next answers 500, which ends the runtime: everything before it has run.
+            assertFailsWith<RuntimeApiException> {
+                LambdaNativeRuntime
+                    .StreamResponse({ _, _, _ -> throw RuntimeException("stream error") }, base()) { e, _ ->
+                        unhandled.complete(e.message)
+                    }.start()
             }
 
-            startRuntime(
-                LambdaNativeRuntime.StreamResponse(
-                    { _, _, _ -> throw RuntimeException("stream error") },
-                    base(),
-                ),
-            )
+            assertEquals("stream error", unhandled.await())
+            assertFalse(error.isCompleted)
+        }
 
-            val body = capturedErrorBody.await()
-            assertTrue(""""errorMessage":"stream error"""" in body)
-            assertTrue(""""errorType":"java.lang.RuntimeException"""" in body)
-            assertEquals("Unhandled", capturedErrorType.await())
+    @Test
+    fun `a rejected response is reported to the error endpoint`() =
+        runTest {
+            val requestId = "req-rejected-01"
+            registerNextInvocation(requestId, "{}")
+            respondTo(requestId, "response", 413)
+            val error = respondTo(requestId, "error", 202)
+
+            val stopped =
+                assertFailsWith<RuntimeApiException> {
+                    LambdaNativeRuntime.BufferedResponse({ input, output, _ -> input.transferTo(output) }, base()).start()
+                }
+
+            val body = error.await()
+            assertTrue(""""errorType":"io.skrastrek.aws.lambda.kotlin.runtime.RuntimeApiException"""" in body, body)
+            assertTrue("413" in body, body)
+            assertEquals("invocation/next" to 500, stopped.endpoint to stopped.statusCode)
+        }
+
+    @Test
+    fun `a container error ends the runtime without reporting`() =
+        runTest {
+            val requestId = "req-container-01"
+            registerNextInvocation(requestId, "{}")
+            respondTo(requestId, "response", 500)
+            val error = respondTo(requestId, "error", 202)
+
+            val stopped =
+                assertFailsWith<RuntimeApiException> {
+                    LambdaNativeRuntime.BufferedResponse({ input, output, _ -> input.transferTo(output) }, base()).start()
+                }
+
+            assertEquals("invocation/$requestId/response" to 500, stopped.endpoint to stopped.statusCode)
+            assertFalse(error.isCompleted)
         }
 
     @Test

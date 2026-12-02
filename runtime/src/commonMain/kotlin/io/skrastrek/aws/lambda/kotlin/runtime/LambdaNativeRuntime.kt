@@ -63,11 +63,16 @@ sealed class LambdaNativeRuntime(
                     } catch (e: Throwable) {
                         // A handler's Error (NotImplementedError from TODO(), StackOverflowError) is reported as an
                         // Exception is: uncaught, it would end the process with only Runtime.ExitError recorded.
+                        val cause = (e as? ResponseStarted)?.cause ?: e
                         // A listener that throws must not stop the error report, or the runtime loop with it.
-                        runCatching { onUnhandledException(e, context) }
-                        client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
+                        runCatching { onUnhandledException(cause, context) }
+                        if (cause is RuntimeApiException && cause.isNonRecoverable) throw cause
+                        // A failure of /error itself ends the process, as in AWS's Java runtime client.
+                        if (e !is ResponseStarted) {
+                            client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(cause)))
+                        }
                         // As AWS's Java runtime client does: after a fatal error the process is not fit to run another invocation.
-                        if (isFatal(e)) throw e
+                        if (isFatal(cause)) throw cause
                     }
                 }
             }
@@ -103,7 +108,9 @@ sealed class LambdaNativeRuntime(
             } catch (e: Throwable) {
                 KotlinLogging.logger(RUNTIME_LOGGER_NAME).error(e) { "Lambda handler failed to initialise" }
                 runBlocking {
-                    RuntimeApiClient(runtimeApiBaseUrl).initError(Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
+                    runCatching {
+                        RuntimeApiClient(runtimeApiBaseUrl).initError(Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
+                    }.onFailure(e::addSuppressed)
                 }
                 throw e
             }
@@ -160,7 +167,7 @@ internal class Invocation(
     fun event() = Buffer().apply { write(body) }
 }
 
-/** The platform's HTTP client for the Lambda Runtime API. */
+/** The platform's HTTP client for the Lambda Runtime API. Every call throws [RuntimeApiException] on an unexpected status. */
 internal expect class RuntimeApiClient(
     baseUrl: String,
 ) {
@@ -172,7 +179,7 @@ internal expect class RuntimeApiClient(
         body: ByteArray,
     )
 
-    /** Posts the response with chunked encoding while [write] produces it. Rethrows [write]'s failure. */
+    /** Streams the response while [write] produces it; any failure once it has begun is thrown as [ResponseStarted]. */
     suspend fun respondStreaming(
         requestId: String,
         write: suspend (Sink) -> Unit,
