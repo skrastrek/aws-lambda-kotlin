@@ -84,9 +84,9 @@ sealed class LambdaNativeRuntime(
          * API's init error endpoint and rethrown to end the process: Lambda then records its type and message,
          * where a bare exit records only `Runtime.ExitError`.
          *
-         * When the function's log format is JSON, [installLambdaJsonLogging] runs first, so every line, this
-         * runtime's own included, is one JSON line Lambda can filter by level. Pass `installJsonLogging = false`
-         * to keep a kotlin-logging setup of your own.
+         * [logging] is installed first, so every line, this runtime's own included, uses it. The default writes
+         * JSON Lambda can filter by level when the function's log format is JSON, and Lambda's text layout
+         * otherwise.
          *
          * ```
          * fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.BufferedResponse(MyHandler()) }.start()
@@ -94,10 +94,10 @@ sealed class LambdaNativeRuntime(
          */
         fun <R : LambdaNativeRuntime> init(
             runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
-            installJsonLogging: Boolean = true,
+            logging: LambdaLogging = LambdaLogging.Default,
             create: () -> R,
         ): R {
-            if (installJsonLogging && logFormatIsJson()) installLambdaJsonLogging()
+            logging.install()
             return try {
                 create()
             } catch (e: Throwable) {

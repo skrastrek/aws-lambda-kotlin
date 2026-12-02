@@ -8,8 +8,11 @@ package io.skrastrek.aws.lambda.kotlin.core
 object LambdaLogContext {
     fun current(): Map<String, String> = currentLambdaLogContext()
 
-    @PublishedApi
-    internal fun replace(fields: Map<String, String>) = replaceLambdaLogContext(fields)
+    /**
+     * Replaces this thread's fields with [fields]. For code that moves the context between threads, such as a
+     * coroutine context element; elsewhere prefer [withLambdaLogContext], which restores what was there.
+     */
+    fun replace(fields: Map<String, String>) = replaceLambdaLogContext(fields)
 }
 
 /**
@@ -17,8 +20,9 @@ object LambdaLogContext {
  * overrides a field and puts the outer value back on exit. A null or blank value is left out rather than logged
  * as `null`. `inline`, so [body] may suspend.
  *
- * The context does not follow a coroutine to another thread: capture [LambdaLogContext.current] before switching
- * and pass it here on the other side.
+ * The context does not follow a coroutine to another thread by itself. On the JVM, add
+ * `LambdaLogContext.asContextElement()` to the coroutine context; on Kotlin/Native, where coroutines have no
+ * per-thread hook, capture [LambdaLogContext.current] before switching and pass it here on the other side.
  */
 inline fun <T> withLambdaLogContext(
     vararg fields: Pair<String, String?>,

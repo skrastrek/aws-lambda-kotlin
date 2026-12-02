@@ -25,38 +25,33 @@ class InitLoggingNativeTest {
         KotlinLoggingConfiguration.direct.appender = appender
     }
 
-    private fun init(installJsonLogging: Boolean = true) {
-        LambdaNativeRuntime.init("http://127.0.0.1:9/2018-06-01/runtime", installJsonLogging) {
+    private fun init(logging: LambdaLogging = LambdaLogging.Default): Appender {
+        var duringCreate: Appender? = null
+        LambdaNativeRuntime.init("http://127.0.0.1:9/2018-06-01/runtime", logging) {
+            duringCreate = KotlinLoggingConfiguration.direct.appender
             LambdaNativeRuntime.BufferedResponse(RequestStreamHandler { _, _, _ -> }, "http://127.0.0.1:9/2018-06-01/runtime")
         }
+        return duringCreate!!
     }
 
     @Test
-    fun `init installs JSON logging when the function's log format is JSON`() {
+    fun `the default logs JSON when the function's log format is JSON`() {
         setenv("AWS_LAMBDA_LOG_FORMAT", "JSON", 1)
 
-        init()
-
-        assertSame(LambdaJsonAppender, KotlinLoggingConfiguration.direct.appender)
+        assertSame(LambdaJsonAppender, init())
     }
 
     @Test
-    fun `init leaves the logging setup alone for the Text format`() {
+    fun `the default logs Lambda's text layout for the Text format`() {
         setenv("AWS_LAMBDA_LOG_FORMAT", "Text", 1)
-        KotlinLoggingConfiguration.direct.appender = own
 
-        init()
-
-        assertSame(own, KotlinLoggingConfiguration.direct.appender)
+        assertSame(LambdaTextAppender, init())
     }
 
     @Test
-    fun `init leaves an application's own appender when told to`() {
+    fun `an application's logging is installed before create runs`() {
         setenv("AWS_LAMBDA_LOG_FORMAT", "JSON", 1)
-        KotlinLoggingConfiguration.direct.appender = own
 
-        init(installJsonLogging = false)
-
-        assertSame(own, KotlinLoggingConfiguration.direct.appender)
+        assertSame(own, init(LambdaLogging.appender(own)))
     }
 }

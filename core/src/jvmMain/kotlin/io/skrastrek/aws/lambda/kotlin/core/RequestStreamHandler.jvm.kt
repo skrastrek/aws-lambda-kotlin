@@ -22,7 +22,7 @@ actual fun interface RequestStreamHandler : AwsRequestStreamHandler {
         input: InputStream,
         output: OutputStream,
         context: AwsContext,
-    ) {
+    ) = withLambdaLogContext("requestId" to context.awsRequestId) {
         val sink = output.asSink().buffered()
         handle(input.asSource().buffered(), sink, context.asContext())
         sink.flush()

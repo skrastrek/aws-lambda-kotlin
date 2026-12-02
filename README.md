@@ -51,14 +51,25 @@ A handler that throws, an `Error` such as `NotImplementedError` included, is pas
 
 The runtime logs an unhandled exception, and a failed `init`, through [kotlin-logging](https://github.com/oshai/kotlin-logging) under the logger name `RUNTIME_LOGGER_NAME`. Pass your own `onUnhandledException` to handle the exception differently.
 
-When the function's log format is JSON (`logging_config { log_format = "JSON" }`), `LambdaNativeRuntime.init` installs `LambdaJsonAppender` on Kotlin/Native before it runs `create`, at the function's application log level. Every line, the runtime's own included, is then one JSON object Lambda can filter by level:
+On Kotlin/Native, `LambdaNativeRuntime.init` installs its `logging` before it runs `create`, so every line, the runtime's own included, uses it. The default, `LambdaLogging.Default`, follows the function's log format (`logging_config { log_format = … }`):
 
-```json
-{"timestamp":"2026-12-02T08:15:30.123Z","level":"INFO","message":"…","logger":"…","requestId":"…"}
+- **JSON:** one JSON object per line, at the function's application log level, which Lambda can filter by level:
+
+  ```json
+  {"timestamp":"2026-12-02T08:15:30.123Z","level":"INFO","message":"…","logger":"…","requestId":"…"}
+  ```
+
+- **Text:** the layout of Lambda's managed runtimes, `timestamp<TAB>requestId<TAB>LEVEL<TAB>message`, then the other fields as `key=value`. A stack trace stays in the same log event.
+
+Pass another `logging` to choose: `LambdaLogging.Json` or `LambdaLogging.Text` whatever the format, `LambdaLogging.appender(myAppender)` for your own appender at the function's log level, or any `LambdaLogging { … }` that configures kotlin-logging.
+
+```kotlin
+fun main() = LambdaNativeRuntime.init(logging = LambdaLogging.appender(MyAppender)) { LambdaNativeRuntime.BufferedResponse(MyHandler()) }.start()
 ```
 
-- **Add fields** with `withLambdaLogContext("tenant" to id) { … }` or a kotlin-logging event's `payload`; each becomes a top-level key. The runtime adds `requestId` for each invocation. The context is per thread: capture `LambdaLogContext.current()` before switching dispatcher and pass it to `withLambdaLogContext` on the other side (a blocking handler's IO thread gets it already). `timestamp`, `level`, `message`, `logger`, `thread` and `error` cannot be replaced.
-- **Write the same line from your own encoder**, such as a logback encoder for JVM tests, with `lambdaJsonLine` from `core`.
-- **Use your own format** by passing `installJsonLogging = false` to `init` and configuring kotlin-logging yourself (`KotlinLoggingConfiguration.direct.appender` on Kotlin/Native).
+**Fields.** Add them with `withLambdaLogContext("tenant" to id) { … }` or a kotlin-logging event's `payload`; in JSON each is a top-level key. Each invocation runs with `requestId` in the context, on Kotlin/Native and through the JVM's managed-runtime entry points alike. `timestamp`, `level`, `message`, `logger`, `thread` and `error` cannot be replaced. The context is per thread:
 
-On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines are dropped.
+- on the JVM, add `LambdaLogContext.asContextElement()` to a coroutine context and it follows the coroutine to every thread: `withContext(Dispatchers.IO + LambdaLogContext.asContextElement()) { … }`;
+- on Kotlin/Native, whose coroutines have no per-thread hook, capture `LambdaLogContext.current()` before switching dispatcher and pass it to `withLambdaLogContext` on the other side. A blocking handler's IO thread gets it already.
+
+On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines are dropped. To write the same JSON line there, call `lambdaJsonLine` from `core` in your encoder.
