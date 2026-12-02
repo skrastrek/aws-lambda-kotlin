@@ -4,8 +4,6 @@ import io.github.oshai.kotlinlogging.KLoggingEvent
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import io.github.oshai.kotlinlogging.Level
 import io.skrastrek.aws.lambda.kotlin.core.withLambdaLogContext
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,20 +24,16 @@ class LambdaLoggingTest {
 
     @Test
     fun `a JSON line carries the log context and the event's payload`() {
-        val line = withLambdaLogContext("requestId" to "req-1") { lambdaJsonLine(event, 0) }
+        val line = withLambdaLogContext("requestId" to "req-1") { lambdaLogLine(event, 0) }
 
-        assertEquals("req-1", line.getValue("requestId").jsonPrimitive.content)
-        assertEquals("arn:1", line.getValue("executionArn").jsonPrimitive.content)
-        assertEquals("2", line.getValue("attempt").jsonPrimitive.content)
+        assertEquals(mapOf("requestId" to "req-1", "executionArn" to "arn:1", "attempt" to "2"), line.fields)
     }
 
     @Test
     fun `a JSON line renders a cause by its qualified type`() {
         val failed = KLoggingEvent(Level.ERROR, null, "app", "failed", cause = IllegalStateException("boom"))
 
-        val error = lambdaJsonLine(failed, 0).getValue("error").jsonObject
-
-        assertEquals(IllegalStateException::class.qualifiedName, error.getValue("type").jsonPrimitive.content)
+        assertEquals(IllegalStateException::class.qualifiedName, lambdaLogLine(failed, 0).error?.type)
     }
 
     @Test

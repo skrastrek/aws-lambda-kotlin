@@ -5,9 +5,8 @@ import io.github.oshai.kotlinlogging.KLoggingEvent
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import io.github.oshai.kotlinlogging.Level
 import io.skrastrek.aws.lambda.kotlin.core.LambdaLogContext
+import io.skrastrek.aws.lambda.kotlin.core.LambdaLogLine
 import io.skrastrek.aws.lambda.kotlin.core.LoggedError
-import io.skrastrek.aws.lambda.kotlin.core.lambdaJsonLine
-import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -25,7 +24,7 @@ fun interface LambdaLogging {
          */
         fun fromEnvironment() = LambdaLogging { if (logFormatIsJson()) Json.install() else Text.install() }
 
-        /** One [lambdaJsonLine] per event, at the function's `AWS_LAMBDA_LOG_LEVEL`. */
+        /** One [LambdaLogLine] per event, at the function's `AWS_LAMBDA_LOG_LEVEL`. */
         val Json = appender(LambdaJsonAppender)
 
         /** One [LambdaTextAppender] line per event. Lambda sets no log level for the Text format, so INFO. */
@@ -41,12 +40,12 @@ fun interface LambdaLogging {
 }
 
 /**
- * Writes each kotlin-logging event to stdout as one [lambdaJsonLine], with [LambdaLogContext] and the event's
+ * Writes each kotlin-logging event to stdout as one [LambdaLogLine], with [LambdaLogContext] and the event's
  * payload as top-level keys.
  */
 object LambdaJsonAppender : Appender {
     // Not `loggingEvent.timestamp`: on Native it is not an epoch time.
-    override fun log(loggingEvent: KLoggingEvent) = println(lambdaJsonLine(loggingEvent, Clock.System.now().toEpochMilliseconds()))
+    override fun log(loggingEvent: KLoggingEvent) = println(lambdaLogLine(loggingEvent, Clock.System.now().toEpochMilliseconds()).encode())
 }
 
 /**
@@ -58,16 +57,16 @@ object LambdaTextAppender : Appender {
     override fun log(loggingEvent: KLoggingEvent) = println(lambdaTextLine(loggingEvent, Clock.System.now().toEpochMilliseconds()))
 }
 
-internal fun lambdaJsonLine(
+internal fun lambdaLogLine(
     event: KLoggingEvent,
     epochMillis: Long,
-): JsonObject =
-    lambdaJsonLine(
-        epochMillis = epochMillis,
+): LambdaLogLine =
+    LambdaLogLine(
+        timestamp = Instant.fromEpochMilliseconds(epochMillis),
         level = event.level.name,
         message = event.message,
         logger = event.loggerName,
-        context = fieldsOf(event),
+        fields = fieldsOf(event),
         error = event.cause?.let { LoggedError(it::class.qualifiedName ?: "Throwable", it.message, it.stackTraceToString()) },
     )
 
@@ -86,8 +85,11 @@ internal fun lambdaTextLine(
     return line.trimEnd('\n').replace('\n', '\r')
 }
 
-private fun fieldsOf(event: KLoggingEvent): Map<String, String?> =
-    LambdaLogContext.current() + event.payload.orEmpty().mapValues { it.value?.toString() }
+private fun fieldsOf(event: KLoggingEvent): Map<String, String> =
+    buildMap {
+        putAll(LambdaLogContext.current())
+        for ((key, value) in event.payload.orEmpty()) if (value != null) put(key, value.toString())
+    }
 
 /** `AWS_LAMBDA_LOG_LEVEL`, as Lambda names its levels; anything else, or none, is INFO. */
 internal fun lambdaLogLevel(configured: String?): Level =

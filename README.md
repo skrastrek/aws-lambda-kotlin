@@ -82,4 +82,4 @@ Outside coroutines, `withLambdaLogContext("orderId" to id) { … }` adds fields 
 
 On the JVM the context is SLF4J's MDC: every SLF4J encoder renders it, and a plain `withContext` keeps it too, as `MDCContext` carries it. On Kotlin/Native, whose coroutines have no per-thread hook, the dispatcher is wrapped to install the context each time a coroutine resumes, so switch with `withLambdaLogContext` rather than `withContext`.
 
-On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines and the context are dropped. To write the same JSON line there, call `lambdaJsonLine` from `core` in your encoder.
+On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines and the context are dropped. To write the same JSON line there, build a `LambdaLogLine` from `core` in your encoder and `encode()` it.
