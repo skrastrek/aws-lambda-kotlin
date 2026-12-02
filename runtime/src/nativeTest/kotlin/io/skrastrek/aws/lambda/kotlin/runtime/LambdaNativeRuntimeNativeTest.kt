@@ -11,12 +11,14 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import io.skrastrek.aws.lambda.kotlin.core.LambdaLogContext
 import io.skrastrek.aws.lambda.kotlin.core.RequestStreamHandler
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.io.writeString
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
@@ -103,5 +105,14 @@ class LambdaNativeRuntimeNativeTest {
         assertTrue(""""errorMessage":"boom"""" in captured.body, captured.body)
         assertTrue(""""errorType":"kotlin.IllegalStateException"""" in captured.body, captured.body)
         assertEquals("Unhandled", captured.headers["Lambda-Runtime-Function-Error-Type"])
+    }
+
+    @Test
+    fun `a blocking handler logs with the invocation's requestId`() {
+        val requestId = RequestStreamHandler { _, output, _ -> output.writeString(LambdaLogContext.current()["requestId"].orEmpty()) }
+
+        val captured = invoke("{}") { LambdaNativeRuntime.BufferedResponse(requestId, it) }
+
+        assertEquals("req-1", captured.body)
     }
 }

@@ -2,7 +2,6 @@ package io.skrastrek.aws.lambda.kotlin.coroutines
 
 import io.skrastrek.aws.lambda.kotlin.core.Context
 import io.skrastrek.aws.lambda.kotlin.core.RequestStreamHandler
-import kotlinx.coroutines.withContext
 import kotlinx.io.Sink
 import kotlinx.io.Source
 
@@ -35,5 +34,5 @@ private class BlockingRequestStreamHandler(
         input: Source,
         output: Sink,
         context: Context,
-    ) = withContext(ioDispatcher) { delegate.handle(input, output, context) }
+    ) = withLambdaLogContext(ioDispatcher) { delegate.handle(input, output, context) }
 }

@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.skrastrek.aws.lambda.kotlin.core.Context
 import io.skrastrek.aws.lambda.kotlin.core.LambdaLogger
 import io.skrastrek.aws.lambda.kotlin.core.RequestStreamHandler
+import io.skrastrek.aws.lambda.kotlin.core.withLambdaLogContext
 import io.skrastrek.aws.lambda.kotlin.coroutines.SuspendingRequestStreamHandler
 import io.skrastrek.aws.lambda.kotlin.coroutines.asSuspending
 import kotlinx.coroutines.runBlocking
@@ -56,16 +57,18 @@ sealed class LambdaNativeRuntime(
                 val invocation = client.next()
                 setTraceId(invocation.traceId)
                 val context = InvocationContext(invocation)
-                try {
-                    respond(invocation, context)
-                } catch (e: Throwable) {
-                    // A handler's Error (NotImplementedError from TODO(), StackOverflowError) is reported as an
-                    // Exception is: uncaught, it would end the process with only Runtime.ExitError recorded.
-                    // A listener that throws must not stop the error report, or the runtime loop with it.
-                    runCatching { onUnhandledException(e, context) }
-                    client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
-                    // As AWS's Java runtime client does: after a fatal error the process is not fit to run another invocation.
-                    if (isFatal(e)) throw e
+                withLambdaLogContext("requestId" to invocation.requestId) {
+                    try {
+                        respond(invocation, context)
+                    } catch (e: Throwable) {
+                        // A handler's Error (NotImplementedError from TODO(), StackOverflowError) is reported as an
+                        // Exception is: uncaught, it would end the process with only Runtime.ExitError recorded.
+                        // A listener that throws must not stop the error report, or the runtime loop with it.
+                        runCatching { onUnhandledException(e, context) }
+                        client.error(invocation.requestId, Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(e)))
+                        // As AWS's Java runtime client does: after a fatal error the process is not fit to run another invocation.
+                        if (isFatal(e)) throw e
+                    }
                 }
             }
         }
@@ -81,15 +84,21 @@ sealed class LambdaNativeRuntime(
          * API's init error endpoint and rethrown to end the process: Lambda then records its type and message,
          * where a bare exit records only `Runtime.ExitError`.
          *
+         * [logging] is installed first, so every line, this runtime's own included, uses it. The default writes
+         * JSON Lambda can filter by level when the function's log format is JSON, and Lambda's text layout
+         * otherwise.
+         *
          * ```
          * fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.BufferedResponse(MyHandler()) }.start()
          * ```
          */
         fun <R : LambdaNativeRuntime> init(
             runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
+            logging: LambdaLogging = LambdaLogging.fromEnvironment(),
             create: () -> R,
-        ): R =
-            try {
+        ): R {
+            logging.install()
+            return try {
                 create()
             } catch (e: Throwable) {
                 KotlinLogging.logger(RUNTIME_LOGGER_NAME).error(e) { "Lambda handler failed to initialise" }
@@ -98,6 +107,7 @@ sealed class LambdaNativeRuntime(
                 }
                 throw e
             }
+        }
     }
 
     class BufferedResponse(
