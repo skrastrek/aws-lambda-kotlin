@@ -5,6 +5,8 @@ package io.skrastrek.aws.lambda.kotlin.coroutines
 import io.skrastrek.aws.lambda.kotlin.core.Context
 import io.skrastrek.aws.lambda.kotlin.core.EmptyContext
 import io.skrastrek.aws.lambda.kotlin.core.HandlerSerializers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlinx.io.Sink
 import kotlinx.io.Source
@@ -31,9 +33,9 @@ interface SuspendingRequestHandler<I : Any, O : Any> :
         output: Sink,
         context: Context,
     ) {
-        val decoded = withContext(ioDispatcher) { json.decodeFromSource(deserializer, input) }
+        val decoded = withContext(Dispatchers.IO) { json.decodeFromSource(deserializer, input) }
         val result = handle(decoded, context)
-        withContext(ioDispatcher) { json.encodeToSink(serializer, result, output) }
+        withContext(Dispatchers.IO) { json.encodeToSink(serializer, result, output) }
     }
 }
 

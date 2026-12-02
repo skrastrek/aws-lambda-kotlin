@@ -1,6 +1,7 @@
 package io.skrastrek.aws.lambda.kotlin.coroutines
 
 import io.skrastrek.aws.lambda.kotlin.core.LambdaLogContext
+import io.skrastrek.aws.lambda.kotlin.core.withLambdaLogContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,7 +28,8 @@ suspend fun <T> withLambdaLogContext(
     vararg fields: Pair<String, String?>,
     block: suspend CoroutineScope.() -> T,
 ): T {
-    val carried = LambdaLogContext.current() + buildMap { for ((key, value) in fields) if (!value.isNullOrBlank()) put(key, value) }
+    // The thread's context as the blocking variant would extend it, which drops null and blank fields the same way.
+    val carried = withLambdaLogContext(*fields) { LambdaLogContext.current() }
     val dispatcher = context[ContinuationInterceptor] ?: currentCoroutineContext()[ContinuationInterceptor]
     return withContext(context + logContextCarrier(carried, dispatcher as? CoroutineDispatcher), block)
 }

@@ -13,7 +13,6 @@ import kotlinx.io.RawSink
 import kotlinx.io.Sink
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
-import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 
 /** A plain TCP connection to the Runtime API. */
@@ -38,7 +37,7 @@ internal class ResponseStarted(
     override val cause: Throwable,
 ) : Exception(cause)
 
-private const val ERROR_TYPE = "Lambda-Runtime-Function-Error-Type"
+internal const val ERROR_TYPE = "Lambda-Runtime-Function-Error-Type"
 private const val ERROR_BODY = "Lambda-Runtime-Function-Error-Body"
 
 /**
@@ -112,7 +111,7 @@ private suspend fun streamBody(
 private fun lastChunk(failure: Throwable?): ByteArray {
     if (failure == null) return "0\r\n\r\n".encodeToByteArray()
     val error = ErrorRequest.of(failure)
-    val body = Base64.encode(Json.encodeToString(ErrorRequest.serializer(), error).encodeToByteArray())
+    val body = Base64.encode(error.toJson().encodeToByteArray())
     return "0\r\n$ERROR_TYPE: ${error.errorType}\r\n$ERROR_BODY: $body\r\n\r\n".encodeToByteArray()
 }
 

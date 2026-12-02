@@ -58,18 +58,18 @@ internal actual class RuntimeApiClient actual constructor(
     actual suspend fun error(
         requestId: String,
         json: String,
-    ) = http
-        .post("$baseUrl/invocation/$requestId/error") {
-            header("Lambda-Runtime-Function-Error-Type", "Unhandled")
-            setBody(TextContent(json, ContentType.Application.Json))
-        }.accepted("invocation/$requestId/error")
+    ) = postError("invocation/$requestId/error", json)
 
-    actual suspend fun initError(json: String) =
-        http
-            .post("$baseUrl/init/error") {
-                header("Lambda-Runtime-Function-Error-Type", "Unhandled")
-                setBody(TextContent(json, ContentType.Application.Json))
-            }.accepted("init/error")
+    actual suspend fun initError(json: String) = postError("init/error", json)
+
+    private suspend fun postError(
+        path: String,
+        json: String,
+    ) = http
+        .post("$baseUrl/$path") {
+            header(ERROR_TYPE, "Unhandled")
+            setBody(TextContent(json, ContentType.Application.Json))
+        }.accepted(path)
 
     private suspend fun HttpResponse.accepted(endpoint: String) = checkStatus(endpoint, 202, status.value) { bodyAsText() }
 }

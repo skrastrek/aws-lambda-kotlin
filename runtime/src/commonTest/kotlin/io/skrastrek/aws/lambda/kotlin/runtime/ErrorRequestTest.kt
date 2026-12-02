@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class ErrorRequestTest {
     @Test
     fun encodesTheRuntimeApisErrorBody() {
-        val body = Json.encodeToString(ErrorRequest.serializer(), ErrorRequest.of(IllegalStateException("boom")))
+        val body = ErrorRequest.of(IllegalStateException("boom")).toJson()
 
         val json = Json.parseToJsonElement(body).jsonObject
         assertEquals(setOf("errorMessage", "errorType", "stackTrace"), json.keys)

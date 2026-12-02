@@ -11,7 +11,6 @@ kotlin {
         commonMain.dependencies {
             api(project(":core"))
             api(libs.kotlinx.coroutines.core)
-            implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.serialization.json.io)
         }
         // api: MDC is the JVM log context, and MDCContext is how a coroutine carries it.
