@@ -49,4 +49,16 @@ A handler that throws, an `Error` such as `NotImplementedError` included, is pas
 
 ### Logging
 
-The runtime logs an unhandled exception, and a failed `init`, through [kotlin-logging](https://github.com/oshai/kotlin-logging) under the logger name `RUNTIME_LOGGER_NAME`, with the request id as payload, so your logging setup decides the format. On Kotlin/Native, set `KotlinLoggingConfiguration.direct.appender` (and `formatter`) to choose it; the default appender prints to stderr. On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines are dropped. Pass your own `onUnhandledException` to handle the exception differently.
+The runtime logs an unhandled exception, and a failed `init`, through [kotlin-logging](https://github.com/oshai/kotlin-logging) under the logger name `RUNTIME_LOGGER_NAME`. Pass your own `onUnhandledException` to handle the exception differently.
+
+When the function's log format is JSON (`logging_config { log_format = "JSON" }`), `LambdaNativeRuntime.init` installs `LambdaJsonAppender` on Kotlin/Native before it runs `create`, at the function's application log level. Every line, the runtime's own included, is then one JSON object Lambda can filter by level:
+
+```json
+{"timestamp":"2026-12-02T08:15:30.123Z","level":"INFO","message":"…","logger":"…","requestId":"…"}
+```
+
+- **Add fields** with `withLambdaLogContext("tenant" to id) { … }` or a kotlin-logging event's `payload`; each becomes a top-level key. The runtime adds `requestId` for each invocation. The context is per thread: capture `LambdaLogContext.current()` before switching dispatcher and pass it to `withLambdaLogContext` on the other side (a blocking handler's IO thread gets it already). `timestamp`, `level`, `message`, `logger`, `thread` and `error` cannot be replaced.
+- **Write the same line from your own encoder**, such as a logback encoder for JVM tests, with `lambdaJsonLine` from `core`.
+- **Use your own format** by passing `installJsonLogging = false` to `init` and configuring kotlin-logging yourself (`KotlinLoggingConfiguration.direct.appender` on Kotlin/Native).
+
+On the JVM, kotlin-logging goes through SLF4J: add an SLF4J provider such as logback, or these lines are dropped.
