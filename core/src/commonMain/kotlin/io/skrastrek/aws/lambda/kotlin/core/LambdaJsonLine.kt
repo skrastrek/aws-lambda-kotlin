@@ -3,6 +3,7 @@ package io.skrastrek.aws.lambda.kotlin.core
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Instant
 
 /** A logged exception as a [lambdaJsonLine] carries it. */
 class LoggedError(
@@ -32,7 +33,7 @@ fun lambdaJsonLine(
     error: LoggedError? = null,
 ): JsonObject =
     buildJsonObject {
-        put(TIMESTAMP, rfc3339Millis(epochMillis))
+        put(TIMESTAMP, Instant.fromEpochMilliseconds(epochMillis).toString())
         put(LEVEL, level)
         put(MESSAGE, message)
         put(LOGGER, logger)
@@ -49,30 +50,6 @@ fun lambdaJsonLine(
             )
         }
     }
-
-/** RFC 3339 in UTC, always to milliseconds: a fixed width, where an ISO instant omits a zero fraction. */
-fun rfc3339Millis(epochMillis: Long): String {
-    val days = epochMillis.floorDiv(MILLIS_PER_DAY)
-    val ofDay = epochMillis.mod(MILLIS_PER_DAY)
-    // Civil date from days since 1970-01-01, after Howard Hinnant's `civil_from_days`: the library carries no
-    // date-time dependency for one formatter.
-    val z = days + 719_468
-    val era = z.floorDiv(146_097)
-    val doe = z - era * 146_097
-    val yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365
-    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-    val mp = (5 * doy + 2) / 153
-    val day = doy - (153 * mp + 2) / 5 + 1
-    val month = if (mp < 10) mp + 3 else mp - 9
-    val year = yoe + era * 400 + if (month <= 2) 1 else 0
-
-    fun Long.pad(width: Int) = toString().padStart(width, '0')
-    return "${year.pad(4)}-${month.pad(2)}-${day.pad(2)}T" +
-        "${(ofDay / 3_600_000).pad(2)}:${(ofDay / 60_000 % 60).pad(2)}:${(ofDay / 1_000 % 60).pad(2)}." +
-        "${(ofDay % 1_000).pad(3)}Z"
-}
-
-private const val MILLIS_PER_DAY = 86_400_000L
 
 private const val TIMESTAMP = "timestamp"
 private const val LEVEL = "level"
