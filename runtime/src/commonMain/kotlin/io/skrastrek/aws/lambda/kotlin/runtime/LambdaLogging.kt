@@ -19,8 +19,11 @@ fun interface LambdaLogging {
     fun install()
 
     companion object {
-        /** [Json] when the function's log format is JSON, [Text] otherwise. */
-        val Default = LambdaLogging { if (logFormatIsJson()) Json.install() else Text.install() }
+        /**
+         * From the function's environment, as Lambda sets it from its logging configuration: [Json] when
+         * `AWS_LAMBDA_LOG_FORMAT` is `JSON`, [Text] otherwise. Read when installed.
+         */
+        fun fromEnvironment() = LambdaLogging { if (logFormatIsJson()) Json.install() else Text.install() }
 
         /** One [lambdaJsonLine] per event, at the function's `AWS_LAMBDA_LOG_LEVEL`. */
         val Json = appender(LambdaJsonAppender)

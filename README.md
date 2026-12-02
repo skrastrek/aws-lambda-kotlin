@@ -51,7 +51,7 @@ A handler that throws, an `Error` such as `NotImplementedError` included, is pas
 
 The runtime logs an unhandled exception, and a failed `init`, through [kotlin-logging](https://github.com/oshai/kotlin-logging) under the logger name `RUNTIME_LOGGER_NAME`. Pass your own `onUnhandledException` to handle the exception differently.
 
-On Kotlin/Native, `LambdaNativeRuntime.init` installs its `logging` before it runs `create`, so every line, the runtime's own included, uses it. The default, `LambdaLogging.Default`, follows the function's log format (`logging_config { log_format = … }`):
+On Kotlin/Native, `LambdaNativeRuntime.init` installs its `logging` before it runs `create`, so every line, the runtime's own included, uses it. The default, `LambdaLogging.fromEnvironment()`, follows the log format Lambda sets in `AWS_LAMBDA_LOG_FORMAT` from the function's logging configuration (`logging_config { log_format = … }`):
 
 - **JSON:** one JSON object per line, at the function's application log level, which Lambda can filter by level:
 

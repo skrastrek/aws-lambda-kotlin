@@ -25,7 +25,7 @@ class InitLoggingNativeTest {
         KotlinLoggingConfiguration.direct.appender = appender
     }
 
-    private fun init(logging: LambdaLogging = LambdaLogging.Default): Appender {
+    private fun init(logging: LambdaLogging = LambdaLogging.fromEnvironment()): Appender {
         var duringCreate: Appender? = null
         LambdaNativeRuntime.init("http://127.0.0.1:9/2018-06-01/runtime", logging) {
             duringCreate = KotlinLoggingConfiguration.direct.appender
@@ -35,14 +35,14 @@ class InitLoggingNativeTest {
     }
 
     @Test
-    fun `the default logs JSON when the function's log format is JSON`() {
+    fun `fromEnvironment logs JSON when the function's log format is JSON`() {
         setenv("AWS_LAMBDA_LOG_FORMAT", "JSON", 1)
 
         assertSame(LambdaJsonAppender, init())
     }
 
     @Test
-    fun `the default logs Lambda's text layout for the Text format`() {
+    fun `fromEnvironment logs Lambda's text layout for the Text format`() {
         setenv("AWS_LAMBDA_LOG_FORMAT", "Text", 1)
 
         assertSame(LambdaTextAppender, init())

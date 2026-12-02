@@ -94,7 +94,7 @@ sealed class LambdaNativeRuntime(
          */
         fun <R : LambdaNativeRuntime> init(
             runtimeApiBaseUrl: String = runtimeApiBaseUrl(),
-            logging: LambdaLogging = LambdaLogging.Default,
+            logging: LambdaLogging = LambdaLogging.fromEnvironment(),
             create: () -> R,
         ): R {
             logging.install()
