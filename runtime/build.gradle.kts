@@ -20,6 +20,7 @@ kotlin {
         }
         nativeMain.dependencies {
             implementation(libs.ktor.client.cio)
+            implementation(libs.ktor.network)
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)

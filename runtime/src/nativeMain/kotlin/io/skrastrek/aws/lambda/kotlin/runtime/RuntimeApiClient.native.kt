@@ -6,27 +6,24 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.content.ByteArrayContent
-import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.TextContent
-import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.Socket
+import io.ktor.network.sockets.aSocket
+import io.ktor.network.sockets.openReadChannel
+import io.ktor.network.sockets.openWriteChannel
+import io.ktor.utils.io.readLine
 import io.ktor.utils.io.writeFully
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.SendChannel
-import kotlinx.coroutines.channels.trySendBlocking
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.io.Buffer
-import kotlinx.io.RawSink
 import kotlinx.io.Sink
-import kotlinx.io.buffered
-import kotlinx.io.readByteArray
 
 internal actual class RuntimeApiClient actual constructor(
     private val baseUrl: String,
@@ -36,6 +33,7 @@ internal actual class RuntimeApiClient actual constructor(
 
     actual suspend fun next(): Invocation {
         val response = http.get("$baseUrl/invocation/next")
+        checkStatus("invocation/next", 200, response.status.value) { response.bodyAsText() }
         return Invocation(
             requestId = checkNotNull(response.headers["Lambda-Runtime-Aws-Request-Id"]) { "Missing Lambda-Runtime-Aws-Request-Id" },
             deadlineMs = response.headers["Lambda-Runtime-Deadline-Ms"]?.toLong(),
@@ -48,73 +46,54 @@ internal actual class RuntimeApiClient actual constructor(
     actual suspend fun respond(
         requestId: String,
         body: ByteArray,
-    ) {
-        http.post("$baseUrl/invocation/$requestId/response") { setBody(ByteArrayContent(body, ContentType.Application.Json)) }
-    }
+    ) = http
+        .post("$baseUrl/invocation/$requestId/response") { setBody(ByteArrayContent(body, ContentType.Application.Json)) }
+        .accepted("invocation/$requestId/response")
 
     actual suspend fun respondStreaming(
         requestId: String,
         write: suspend (Sink) -> Unit,
-    ) = coroutineScope {
-        val chunks = Channel<ByteArray>(capacity = 16)
-        // The handler writes through a blocking Sink, so it runs on IO and hands chunks over.
-        launch(Dispatchers.IO) { ChannelSink(chunks).buffered().use { write(it) } }
-        try {
-            http.post("$baseUrl/invocation/$requestId/response") {
-                header("Lambda-Runtime-Function-Response-Mode", "streaming")
-                setBody(
-                    object : OutgoingContent.WriteChannelContent() {
-                        override val contentType = ContentType.parse("application/vnd.awslambda.http-integration-response")
-
-                        override suspend fun writeTo(channel: ByteWriteChannel) {
-                            for (chunk in chunks) {
-                                channel.writeFully(chunk)
-                                channel.flush()
-                            }
-                        }
-                    },
-                )
-            }
-        } finally {
-            // Unblocks a handler still writing if the request ended early.
-            chunks.cancel()
-        }
-        Unit
-    }
+    ) = postStreaming(baseUrl, requestId, write)
 
     actual suspend fun error(
         requestId: String,
         json: String,
-    ) {
-        http.post("$baseUrl/invocation/$requestId/error") {
+    ) = http
+        .post("$baseUrl/invocation/$requestId/error") {
             header("Lambda-Runtime-Function-Error-Type", "Unhandled")
             setBody(TextContent(json, ContentType.Application.Json))
-        }
-    }
+        }.accepted("invocation/$requestId/error")
 
-    actual suspend fun initError(json: String) {
-        http.post("$baseUrl/init/error") {
-            header("Lambda-Runtime-Function-Error-Type", "Unhandled")
-            setBody(TextContent(json, ContentType.Application.Json))
-        }
-    }
+    actual suspend fun initError(json: String) =
+        http
+            .post("$baseUrl/init/error") {
+                header("Lambda-Runtime-Function-Error-Type", "Unhandled")
+                setBody(TextContent(json, ContentType.Application.Json))
+            }.accepted("init/error")
+
+    private suspend fun HttpResponse.accepted(endpoint: String) = checkStatus(endpoint, 202, status.value) { bodyAsText() }
 }
 
-private class ChannelSink(
-    private val chunks: SendChannel<ByteArray>,
-) : RawSink {
-    override fun write(
-        source: Buffer,
-        byteCount: Long,
-    ) {
-        chunks.trySendBlocking(source.readByteArray(byteCount.toInt())).getOrThrow()
-    }
+private val selector by lazy { SelectorManager(Dispatchers.IO) }
 
-    override fun flush() = Unit
+internal actual suspend fun connect(
+    host: String,
+    port: Int,
+): RawConnection = KtorConnection(aSocket(selector).tcp().connect(host, port))
 
-    override fun close() {
-        chunks.close()
-    }
+private class KtorConnection(
+    private val socket: Socket,
+) : RawConnection {
+    private val output = socket.openWriteChannel()
+    private val input = socket.openReadChannel()
+
+    override suspend fun write(bytes: ByteArray) = output.writeFully(bytes)
+
+    override suspend fun flush() = output.flush()
+
+    override suspend fun readLine(): String = input.readLine().orEmpty()
+
+    override fun close() = socket.close()
 }
 
 @OptIn(ExperimentalForeignApi::class)
