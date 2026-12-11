@@ -24,10 +24,12 @@ REST APIs can stream a response when the integration's response transfer mode is
 
 ```kotlin
 class Handler : KtorApiGatewayProxyV1StreamHandler({
+    install(SSE)
     routing {
-        get("/events") {
-            call.respondBytesWriter(ContentType.Text.EventStream) {
-                repeat(10) { writeStringUtf8("data: $it\n\n"); flush(); delay(1000) }
+        sse("/events") {
+            repeat(6) {
+                send(ServerSentEvent("this is SSE #$it"))
+                delay(1000)
             }
         }
     }
@@ -36,7 +38,7 @@ class Handler : KtorApiGatewayProxyV1StreamHandler({
 fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.StreamResponse(Handler()) }.start()
 ```
 
-It needs `LambdaNativeRuntime.StreamResponse`: Lambda's managed Java runtime cannot stream. A route that fails after its body has started cannot change the status, so the client sees a truncated body.
+Ktor's [SSE plugin](https://ktor.io/docs/server-server-sent-events.html) works as is, as does any response that writes its body over time, such as `respondBytesWriter` that calls `flush()`. It needs `LambdaNativeRuntime.StreamResponse`: Lambda's managed Java runtime cannot stream. A route that fails after its body has started cannot change the status, so the client sees a truncated body.
 
 ## Kotlin/Native
 

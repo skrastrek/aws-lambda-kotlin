@@ -3,6 +3,7 @@ package io.skrastrek.aws.lambda.kotlin.ktor
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.install
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
@@ -10,6 +11,9 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import io.ktor.server.sse.SSE
+import io.ktor.server.sse.sse
+import io.ktor.sse.ServerSentEvent
 import io.ktor.utils.io.writeStringUtf8
 import io.skrastrek.aws.lambda.kotlin.core.EmptyContext
 import io.skrastrek.aws.lambda.kotlin.core.defaultJson
@@ -35,7 +39,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 private fun Application.testModule() {
+    install(SSE)
     routing {
+        sse("/sse") {
+            repeat(2) { send(ServerSentEvent("event $it")) }
+        }
         get("/hello/{name}") {
             call.response.cookies.append("session", "abc")
             call.respondText("Hello ${call.parameters["name"]}, ${call.request.queryParameters.getAll("q")}")
@@ -152,6 +160,17 @@ class KtorApiGatewayHandlersTest {
                 },
             )
             assertEquals(null, metadata["headers"]!!.jsonObject["Set-Cookie"])
+        }
+
+    @Test
+    fun `v1 stream serves the SSE plugin`() =
+        runTest {
+            val (metadata, body) = stream(v1Event("GET", "/sse"))
+            val headers = metadata["headers"]!!.jsonObject
+
+            assertEquals(200, metadata["statusCode"]!!.jsonPrimitive.int)
+            assertEquals("text/event-stream", headers["Content-Type"]!!.jsonPrimitive.content)
+            assertEquals("data: event 0\r\n\r\ndata: event 1\r\n\r\n", body)
         }
 
     @Test

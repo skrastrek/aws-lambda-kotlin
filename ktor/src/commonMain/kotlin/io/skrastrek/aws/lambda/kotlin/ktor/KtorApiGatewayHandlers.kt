@@ -117,10 +117,12 @@ open class KtorApiGatewayProxyV2Handler(
  *
  * ```
  * class Handler : KtorApiGatewayProxyV1StreamHandler({
+ *     install(SSE)
  *     routing {
- *         get("/events") {
- *             call.respondBytesWriter(ContentType.Text.EventStream) {
- *                 repeat(10) { writeStringUtf8("data: $it\n\n"); flush(); delay(1000) }
+ *         sse("/events") {
+ *             repeat(6) {
+ *                 send(ServerSentEvent("this is SSE #$it"))
+ *                 delay(1000)
  *             }
  *         }
  *     }
