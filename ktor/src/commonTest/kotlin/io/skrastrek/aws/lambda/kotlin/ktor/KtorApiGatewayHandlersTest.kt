@@ -3,25 +3,51 @@ package io.skrastrek.aws.lambda.kotlin.ktor
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.install
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import io.ktor.server.sse.SSE
+import io.ktor.server.sse.sse
+import io.ktor.sse.ServerSentEvent
+import io.ktor.utils.io.writeStringUtf8
+import io.skrastrek.aws.lambda.kotlin.core.EmptyContext
+import io.skrastrek.aws.lambda.kotlin.core.defaultJson
+import io.skrastrek.aws.lambda.kotlin.coroutines.SuspendingRequestStreamHandler
 import io.skrastrek.aws.lambda.kotlin.coroutines.handle
 import io.skrastrek.aws.lambda.kotlin.events.ApiGatewayEventRequestContextV1
 import io.skrastrek.aws.lambda.kotlin.events.ApiGatewayEventRequestContextV2
 import io.skrastrek.aws.lambda.kotlin.events.ApiGatewayProxyV1Event
 import io.skrastrek.aws.lambda.kotlin.events.ApiGatewayProxyV2Event
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.Buffer
+import kotlinx.io.readByteArray
+import kotlinx.io.writeString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+/** Every byte value, nulls included, and larger than a ByteChannel's buffer. */
+private val FILE = ByteArray(1 shl 20) { it.toByte() }
+
 private fun Application.testModule() {
+    install(SSE)
     routing {
+        sse("/sse") {
+            repeat(2) { send(ServerSentEvent("event $it")) }
+        }
         get("/hello/{name}") {
             call.response.cookies.append("session", "abc")
             call.respondText("Hello ${call.parameters["name"]}, ${call.request.queryParameters.getAll("q")}")
@@ -30,10 +56,35 @@ private fun Application.testModule() {
         get("/binary") { call.respondBytes(byteArrayOf(0xFF.toByte(), 0x00)) }
         get("/context") { call.respondText(call.attributes[ApiGatewayProxyV2EventKey].requestContext.requestId) }
         get("/boom") { error("boom") }
+        get("/cookies") {
+            call.response.headers.append("Set-Cookie", "a=1")
+            call.response.headers.append("Set-Cookie", "b=2")
+            call.respondText("ok")
+        }
+        get("/ndjson") {
+            call.respondBytesWriter(ContentType("application", "x-ndjson")) {
+                repeat(3) {
+                    writeStringUtf8("{\"n\":$it}\n")
+                    flush()
+                }
+            }
+        }
+        get("/file") { call.respondBytes(FILE, ContentType.Application.OctetStream) }
+        get("/stream") {
+            call.respondBytesWriter(ContentType.Text.EventStream) {
+                writeStringUtf8("data: 1\n\n")
+                flush()
+                writeStringUtf8("data: 2\n\n")
+            }
+        }
     }
 }
 
 private object V1Handler : KtorApiGatewayProxyV1Handler({ testModule() })
+
+private object V1StreamHandler : KtorApiGatewayProxyV1StreamHandler({ testModule() })
+
+private object FunctionUrlStreamHandler : KtorFunctionUrlStreamHandler({ testModule() })
 
 private object V2Handler : KtorApiGatewayProxyV2Handler({ testModule() })
 
@@ -98,6 +149,119 @@ class KtorApiGatewayHandlersTest {
         runTest {
             assertEquals("payload", V1Handler.handle(v1Event("POST", "/echo", body = "payload")).body)
         }
+
+    @Test
+    fun `v1 stream writes metadata and delimiter before body`() =
+        runTest {
+            val (metadata, body) = stream(v1Event("GET", "/stream"))
+
+            assertEquals(200, metadata["statusCode"]!!.jsonPrimitive.int)
+            assertEquals("text/event-stream", metadata["headers"]!!.jsonObject["Content-Type"]!!.jsonPrimitive.content)
+            assertEquals(null, metadata["multiValueHeaders"])
+            assertEquals("data: 1\n\ndata: 2\n\n", body)
+        }
+
+    @Test
+    fun `v1 stream puts repeated headers in multiValueHeaders`() =
+        runTest {
+            val metadata = stream(v1Event("GET", "/cookies")).first
+
+            assertEquals(
+                listOf("a=1", "b=2"),
+                metadata["multiValueHeaders"]!!.jsonObject["Set-Cookie"]!!.jsonArray.map {
+                    it.jsonPrimitive.content
+                },
+            )
+            assertEquals(null, metadata["headers"]!!.jsonObject["Set-Cookie"])
+        }
+
+    @Test
+    fun `v1 stream serves the SSE plugin`() =
+        runTest {
+            val (metadata, body) = stream(v1Event("GET", "/sse"))
+            val headers = metadata["headers"]!!.jsonObject
+
+            assertEquals(200, metadata["statusCode"]!!.jsonPrimitive.int)
+            assertEquals("text/event-stream", headers["Content-Type"]!!.jsonPrimitive.content)
+            assertEquals("data: event 0\r\n\r\ndata: event 1\r\n\r\n", body)
+        }
+
+    @Test
+    fun `v1 stream passes NDJSON through line by line`() =
+        runTest {
+            val (metadata, body) = stream(v1Event("GET", "/ndjson"))
+
+            assertEquals("application/x-ndjson", metadata["headers"]!!.jsonObject["Content-Type"]!!.jsonPrimitive.content)
+            assertEquals("{\"n\":0}\n{\"n\":1}\n{\"n\":2}\n", body)
+        }
+
+    @Test
+    fun `v1 stream passes binary bodies larger than the channel buffer through unchanged`() =
+        runTest {
+            val (metadata, body) = streamBytes(v1Event("GET", "/file"))
+            val headers = metadata["headers"]!!.jsonObject
+
+            assertEquals("application/octet-stream", headers["Content-Type"]!!.jsonPrimitive.content)
+            assertEquals(FILE.size.toString(), headers["Content-Length"]!!.jsonPrimitive.content)
+            assertContentEquals(FILE, body)
+        }
+
+    @Test
+    fun `v1 stream reports status of a response without body`() =
+        runTest {
+            assertEquals(404, stream(v1Event("GET", "/missing")).first["statusCode"]!!.jsonPrimitive.int)
+        }
+
+    @Test
+    fun `function url stream writes headers and cookies before body`() =
+        runTest {
+            val (metadata, body) =
+                stream(
+                    FunctionUrlStreamHandler,
+                    defaultJson.encodeToString(ApiGatewayProxyV2Event.serializer(), v2Event("GET", "/cookies")),
+                )
+
+            assertEquals(200, metadata["statusCode"]!!.jsonPrimitive.int)
+            assertTrue(metadata["headers"]!!.jsonObject["Content-Type"]!!.jsonPrimitive.content.startsWith("text/plain"))
+            assertEquals(null, metadata["headers"]!!.jsonObject["Set-Cookie"])
+            assertEquals(listOf("a=1", "b=2"), metadata["cookies"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals("ok", body)
+        }
+
+    @Test
+    fun `function url stream exposes the event to routes`() =
+        runTest {
+            val event = defaultJson.encodeToString(ApiGatewayProxyV2Event.serializer(), v2Event("GET", "/context"))
+
+            assertEquals("request-id", stream(FunctionUrlStreamHandler, event).second)
+        }
+
+    private suspend fun stream(event: ApiGatewayProxyV1Event) =
+        streamBytes(event).let { (metadata, body) ->
+            metadata to
+                body.decodeToString()
+        }
+
+    private suspend fun streamBytes(event: ApiGatewayProxyV1Event) =
+        streamBytes(V1StreamHandler, defaultJson.encodeToString(ApiGatewayProxyV1Event.serializer(), event))
+
+    private suspend fun stream(
+        handler: SuspendingRequestStreamHandler,
+        event: String,
+    ) = streamBytes(handler, event).let { (metadata, body) -> metadata to body.decodeToString() }
+
+    private suspend fun streamBytes(
+        handler: SuspendingRequestStreamHandler,
+        event: String,
+    ): Pair<JsonObject, ByteArray> {
+        val input = Buffer().apply { writeString(event) }
+        val output = Buffer()
+        handler.handle(input, output, EmptyContext)
+        val bytes = output.readByteArray()
+        val delimiter = (0..bytes.size - 8).first { i -> (0 until 8).all { bytes[i + it] == 0.toByte() } }
+        val metadata = Json.parseToJsonElement(bytes.copyOfRange(0, delimiter).decodeToString()).jsonObject
+        return metadata to bytes.copyOfRange(delimiter + 8, bytes.size)
+    }
 }
 
 private fun v2Event(
