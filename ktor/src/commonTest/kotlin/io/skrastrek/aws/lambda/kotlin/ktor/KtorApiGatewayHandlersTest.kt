@@ -35,8 +35,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+
+/** Every byte value, nulls included, and larger than a ByteChannel's buffer. */
+private val FILE = ByteArray(1 shl 20) { it.toByte() }
 
 private fun Application.testModule() {
     install(SSE)
@@ -57,6 +61,15 @@ private fun Application.testModule() {
             call.response.headers.append("Set-Cookie", "b=2")
             call.respondText("ok")
         }
+        get("/ndjson") {
+            call.respondBytesWriter(ContentType("application", "x-ndjson")) {
+                repeat(3) {
+                    writeStringUtf8("{\"n\":$it}\n")
+                    flush()
+                }
+            }
+        }
+        get("/file") { call.respondBytes(FILE, ContentType.Application.OctetStream) }
         get("/stream") {
             call.respondBytesWriter(ContentType.Text.EventStream) {
                 writeStringUtf8("data: 1\n\n")
@@ -174,6 +187,26 @@ class KtorApiGatewayHandlersTest {
         }
 
     @Test
+    fun `v1 stream passes NDJSON through line by line`() =
+        runTest {
+            val (metadata, body) = stream(v1Event("GET", "/ndjson"))
+
+            assertEquals("application/x-ndjson", metadata["headers"]!!.jsonObject["Content-Type"]!!.jsonPrimitive.content)
+            assertEquals("{\"n\":0}\n{\"n\":1}\n{\"n\":2}\n", body)
+        }
+
+    @Test
+    fun `v1 stream passes binary bodies larger than the channel buffer through unchanged`() =
+        runTest {
+            val (metadata, body) = streamBytes(v1Event("GET", "/file"))
+            val headers = metadata["headers"]!!.jsonObject
+
+            assertEquals("application/octet-stream", headers["Content-Type"]!!.jsonPrimitive.content)
+            assertEquals(FILE.size.toString(), headers["Content-Length"]!!.jsonPrimitive.content)
+            assertContentEquals(FILE, body)
+        }
+
+    @Test
     fun `v1 stream reports status of a response without body`() =
         runTest {
             assertEquals(404, stream(v1Event("GET", "/missing")).first["statusCode"]!!.jsonPrimitive.int)
@@ -204,19 +237,30 @@ class KtorApiGatewayHandlersTest {
         }
 
     private suspend fun stream(event: ApiGatewayProxyV1Event) =
-        stream(V1StreamHandler, defaultJson.encodeToString(ApiGatewayProxyV1Event.serializer(), event))
+        streamBytes(event).let { (metadata, body) ->
+            metadata to
+                body.decodeToString()
+        }
+
+    private suspend fun streamBytes(event: ApiGatewayProxyV1Event) =
+        streamBytes(V1StreamHandler, defaultJson.encodeToString(ApiGatewayProxyV1Event.serializer(), event))
 
     private suspend fun stream(
         handler: SuspendingRequestStreamHandler,
         event: String,
-    ): Pair<JsonObject, String> {
+    ) = streamBytes(handler, event).let { (metadata, body) -> metadata to body.decodeToString() }
+
+    private suspend fun streamBytes(
+        handler: SuspendingRequestStreamHandler,
+        event: String,
+    ): Pair<JsonObject, ByteArray> {
         val input = Buffer().apply { writeString(event) }
         val output = Buffer()
         handler.handle(input, output, EmptyContext)
         val bytes = output.readByteArray()
         val delimiter = (0..bytes.size - 8).first { i -> (0 until 8).all { bytes[i + it] == 0.toByte() } }
         val metadata = Json.parseToJsonElement(bytes.copyOfRange(0, delimiter).decodeToString()).jsonObject
-        return metadata to bytes.copyOfRange(delimiter + 8, bytes.size).decodeToString()
+        return metadata to bytes.copyOfRange(delimiter + 8, bytes.size)
     }
 }
 

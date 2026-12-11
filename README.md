@@ -38,7 +38,7 @@ class Handler : KtorApiGatewayProxyV1StreamHandler({
 fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.StreamResponse(Handler()) }.start()
 ```
 
-Ktor's [SSE plugin](https://ktor.io/docs/server-server-sent-events.html) works as is, as does any response that writes its body over time, such as `respondBytesWriter` that calls `flush()`. It needs `LambdaNativeRuntime.StreamResponse`: Lambda's managed Java runtime cannot stream. A route that fails after its body has started cannot change the status, so the client sees a truncated body.
+The body passes through as raw bytes, never base64, so any format streams: Ktor's [SSE plugin](https://ktor.io/docs/server-server-sent-events.html), NDJSON or other chunks from `respondBytesWriter` with a `flush()` after each, and binary files from `respondBytes`, `respondFile` or `respond(ByteReadChannel)`. It needs `LambdaNativeRuntime.StreamResponse`: Lambda's managed Java runtime cannot stream. A route that fails after its body has started cannot change the status, so the client sees a truncated body.
 
 ## Kotlin/Native
 
