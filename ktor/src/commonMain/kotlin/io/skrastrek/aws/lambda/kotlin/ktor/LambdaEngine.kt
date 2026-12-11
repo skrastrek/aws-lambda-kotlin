@@ -26,10 +26,10 @@ import io.ktor.util.pipeline.execute
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
-import io.ktor.utils.io.toByteArray
 import io.skrastrek.aws.lambda.kotlin.core.Context
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.CoroutineContext
@@ -45,10 +45,11 @@ internal class LambdaHttpRequest(
     val remoteAddress: String,
 )
 
+/** A response whose status and headers are final; [body] is still being written while the route runs. */
 internal class LambdaHttpResponse(
     val status: HttpStatusCode,
     val headers: Headers,
-    val body: ByteArray,
+    val body: ByteReadChannel,
 )
 
 /**
@@ -68,17 +69,18 @@ internal class KtorLambdaServer(
         request: LambdaHttpRequest,
         context: Context,
         attributes: Attributes.() -> Unit,
-    ): LambdaHttpResponse {
+        respond: suspend (LambdaHttpResponse) -> Unit,
+    ) {
         startMutex.withLock {
             if (!started) {
                 server.startSuspend()
                 started = true
             }
         }
-        return server.engine.handle(request) {
+        server.engine.handle(request, {
             put(LambdaContextKey, context)
             attributes()
-        }
+        }, respond)
     }
 }
 
@@ -110,23 +112,27 @@ internal object LambdaEngine : ApplicationEngineFactory<LambdaEngine.Engine, Bas
             timeoutMillis: Long,
         ) = Unit
 
+        /**
+         * Runs the call and passes its response to [respond] as soon as the status and headers are final: when the
+         * route starts the body, or when it finishes without one. [respond] runs concurrently with the route, since
+         * a write larger than the channel's buffer suspends until read.
+         */
         suspend fun handle(
             request: LambdaHttpRequest,
             attributes: Attributes.() -> Unit,
-        ): LambdaHttpResponse =
-            coroutineScope {
-                val call = LambdaCall(applicationProvider(), request, coroutineContext)
-                call.attributes.attributes()
-                // The body is collected concurrently: a write larger than the channel's buffer suspends until read.
-                val body = async { call.response.body.toByteArray() }
-                pipeline.execute(call)
-                call.response.body.flushAndClose()
-                LambdaHttpResponse(
-                    status = call.response.status() ?: HttpStatusCode.OK,
-                    headers = call.response.headers.allValues(),
-                    body = body.await(),
-                )
+            respond: suspend (LambdaHttpResponse) -> Unit,
+        ) = coroutineScope {
+            val call = LambdaCall(applicationProvider(), request, coroutineContext)
+            call.attributes.attributes()
+            val response = call.response
+            launch {
+                response.committed.await()
+                respond(LambdaHttpResponse(response.status() ?: HttpStatusCode.OK, response.headers.allValues(), response.body))
             }
+            pipeline.execute(call)
+            response.committed.complete(Unit)
+            response.body.flushAndClose()
+        }
     }
 }
 
@@ -184,11 +190,14 @@ private class LambdaResponse(
 ) : BaseApplicationResponse(call) {
     val body = ByteChannel()
 
+    /** Completed once the status and headers can no longer change. */
+    val committed = CompletableDeferred<Unit>()
+
     override val headers =
         object : ResponseHeaders() {
             private val builder = HeadersBuilder()
 
-            // The whole body goes back in one payload, so chunked framing has no meaning.
+            // The body goes back in the Lambda payload or stream, never with HTTP framing of its own.
             override val managedByEngineHeaders = setOf(HttpHeaders.TransferEncoding)
 
             override fun engineAppendHeader(
@@ -201,7 +210,8 @@ private class LambdaResponse(
             override fun getEngineHeaderValues(name: String) = builder.getAll(name).orEmpty()
         }
 
-    override suspend fun responseChannel(): ByteWriteChannel = body
+    // Ktor commits the status and headers before it asks for the channel.
+    override suspend fun responseChannel(): ByteWriteChannel = body.also { committed.complete(Unit) }
 
     override fun setStatus(statusCode: HttpStatusCode) = Unit
 

@@ -16,7 +16,27 @@ fun Application.module() {
 class Handler : KtorApiGatewayProxyV2Handler(Application::module)
 ```
 
-The handler is an ordinary suspending handler, so it deploys like any other on every target. Routes reach the invocation via `call.lambdaContext` and the raw event via `call.attributes[ApiGatewayProxyV2EventKey]`. Response bodies that are valid UTF-8 go back as text, anything else as base64. WebSockets and streaming responses are not supported.
+The handler is an ordinary suspending handler, so it deploys like any other on every target. Routes reach the invocation via `call.lambdaContext` and the raw event via `call.attributes[ApiGatewayProxyV2EventKey]`. Response bodies that are valid UTF-8 go back as text, anything else as base64. WebSockets are not supported.
+
+### Response streaming
+
+REST APIs can stream a response when the integration's response transfer mode is `STREAM`, and Lambda Function URLs when their invoke mode is `RESPONSE_STREAM`. `KtorApiGatewayProxyV1StreamHandler` (REST, payload 1.0) and `KtorFunctionUrlStreamHandler` (Function URL, payload 2.0) send the status and headers as soon as a route starts its body, then each chunk the route flushes:
+
+```kotlin
+class Handler : KtorApiGatewayProxyV1StreamHandler({
+    routing {
+        get("/events") {
+            call.respondBytesWriter(ContentType.Text.EventStream) {
+                repeat(10) { writeStringUtf8("data: $it\n\n"); flush(); delay(1000) }
+            }
+        }
+    }
+})
+
+fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.StreamResponse(Handler()) }.start()
+```
+
+It needs `LambdaNativeRuntime.StreamResponse`: Lambda's managed Java runtime cannot stream. A route that fails after its body has started cannot change the status, so the client sees a truncated body.
 
 ## Kotlin/Native
 
