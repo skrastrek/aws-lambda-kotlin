@@ -48,6 +48,7 @@ private fun Application.testModule() {
         sse("/sse") {
             repeat(2) { send(ServerSentEvent("event $it")) }
         }
+        get("/") { call.respondText("root") }
         get("/hello/{name}") {
             call.response.cookies.append("session", "abc")
             call.respondText("Hello ${call.parameters["name"]}, ${call.request.queryParameters.getAll("q")}")
@@ -83,6 +84,8 @@ private fun Application.testModule() {
 private object V1Handler : KtorApiGatewayProxyV1Handler({ testModule() })
 
 private object V1StreamHandler : KtorApiGatewayProxyV1StreamHandler({ testModule() })
+
+private object V1UnstrippedHandler : KtorApiGatewayProxyV1Handler({ testModule() }, stripBasePath = false)
 
 private object FunctionUrlStreamHandler : KtorFunctionUrlStreamHandler({ testModule() })
 
@@ -149,6 +152,73 @@ class KtorApiGatewayHandlersTest {
         runTest {
             assertEquals("payload", V1Handler.handle(v1Event("POST", "/echo", body = "payload")).body)
         }
+
+    @Test
+    fun `v1 strips a base path mapping before routing`() =
+        runTest {
+            val event = v1Event("GET", "/media/v1/hello/world", pathParameters = mapOf("proxy" to "hello/world"))
+
+            assertEquals("Hello world, null", V1Handler.handle(event).body)
+        }
+
+    @Test
+    fun `v1 strips a base path mapping for a resource with named parameters`() =
+        runTest {
+            val event =
+                v1Event("GET", "/media/v1/hello/world", resource = "/hello/{name}", pathParameters = mapOf("name" to "world"))
+
+            assertEquals("Hello world, null", V1Handler.handle(event).body)
+        }
+
+    @Test
+    fun `v1 routes the root of a base path mapping to the root`() =
+        runTest {
+            assertEquals("root", V1Handler.handle(v1Event("GET", "/media/v1", resource = "/", pathParameters = emptyMap())).body)
+        }
+
+    @Test
+    fun `v1 routes the event path as it is when stripping is off`() =
+        runTest {
+            val event = v1Event("GET", "/media/v1/hello/world", pathParameters = mapOf("proxy" to "hello/world"))
+
+            assertEquals(404, V1UnstrippedHandler.handle(event).statusCode)
+        }
+
+    @Test
+    fun `v1 stream strips a base path mapping before routing`() =
+        runTest {
+            val (metadata, body) = stream(v1Event("GET", "/assistant/v1/sse", pathParameters = mapOf("proxy" to "sse")))
+
+            assertEquals(200, metadata["statusCode"]!!.jsonPrimitive.int)
+            assertEquals("data: event 0\r\n\r\ndata: event 1\r\n\r\n", body)
+        }
+
+    @Test
+    fun `routing path is the resource filled in with the path parameters`() {
+        assertEquals("/images/1", v1Event("GET", "/media/v1/images/1", pathParameters = mapOf("proxy" to "images/1")).routingPath())
+        assertEquals("/images/1", v1Event("GET", "/images/1").routingPath())
+        assertEquals(
+            "/events/e1/posts/p1",
+            v1Event(
+                "GET",
+                "/event/v1/events/e1/posts/p1",
+                resource = "/events/{eventId}/posts/{postId}",
+                pathParameters = mapOf("eventId" to "e1", "postId" to "p1"),
+            ).routingPath(),
+        )
+        assertEquals("/", v1Event("GET", "/media/v1", resource = "/", pathParameters = emptyMap()).routingPath())
+    }
+
+    @Test
+    fun `routing path falls back to the event path when it cannot be derived`() {
+        // A parameter the resource names but the event lacks.
+        assertEquals("/media/v1/images/1", v1Event("GET", "/media/v1/images/1", pathParameters = emptyMap()).routingPath())
+        // The path and the parameter encode a character differently.
+        assertEquals(
+            "/media/v1/images/a%20b",
+            v1Event("GET", "/media/v1/images/a%20b", pathParameters = mapOf("proxy" to "images/a b")).routingPath(),
+        )
+    }
 
     @Test
     fun `v1 stream writes metadata and delimiter before body`() =
@@ -292,13 +362,20 @@ private fun v2Event(
     isBase64Encoded = isBase64Encoded,
 )
 
+/**
+ * An event as API Gateway sends it for a `{proxy+}` resource: [path] may carry a custom domain's base path mapping,
+ * [proxy] is the part the resource matched.
+ */
 private fun v1Event(
     method: String,
     path: String,
     multiValueQueryStringParameters: Map<String, List<String>> = emptyMap(),
     body: String? = null,
+    resource: String = "/{proxy+}",
+    pathParameters: Map<String, String> = mapOf("proxy" to path.removePrefix("/")),
 ) = ApiGatewayProxyV1Event(
-    resource = "/{proxy+}",
+    resource = resource,
+    pathParameters = pathParameters,
     path = path,
     httpMethod = method,
     headers = mapOf("Host" to "example.com"),
@@ -317,7 +394,7 @@ private fun v1Event(
             requestId = "request-id",
             requestTime = "",
             requestTimeEpoch = 0,
-            resourcePath = "/{proxy+}",
+            resourcePath = resource,
             stage = "prod",
         ),
     body = body,
