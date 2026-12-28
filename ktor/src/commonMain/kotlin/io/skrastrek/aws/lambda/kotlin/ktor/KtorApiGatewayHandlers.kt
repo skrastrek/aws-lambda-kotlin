@@ -56,9 +56,14 @@ val ApplicationCall.lambdaContext: Context get() = attributes[LambdaContextKey]
  * ```
  *
  * The original event is available to routes as `call.attributes[ApiGatewayProxyV1EventKey]`.
+ *
+ * A custom domain's base path mapping (e.g. `/media/v1/events` reaching the API as `/events`) is removed before routing, so
+ * routes are written relative to the API, as in its OpenAPI document; see [routingPath]. Pass [stripBasePath] `false`
+ * to route the event's `path` as it is.
  */
 open class KtorApiGatewayProxyV1Handler(
     module: suspend Application.() -> Unit,
+    private val stripBasePath: Boolean = true,
 ) : ApiGatewayProxyV1SuspendingRequestHandler {
     private val server = KtorLambdaServer(module)
 
@@ -67,7 +72,7 @@ open class KtorApiGatewayProxyV1Handler(
         context: Context,
     ): ApiGatewayProxyV1Result {
         val response =
-            server.handleBuffered(input.toHttpRequest(), context) { put(ApiGatewayProxyV1EventKey, input) }
+            server.handleBuffered(input.toHttpRequest(stripBasePath), context) { put(ApiGatewayProxyV1EventKey, input) }
         val (body, isBase64Encoded) = response.encodedBody()
         return ApiGatewayProxyV1Result(
             statusCode = response.status.value,
@@ -137,9 +142,14 @@ open class KtorApiGatewayProxyV2Handler(
  * sees a truncated body.
  *
  * The original event is available to routes as `call.attributes[ApiGatewayProxyV1EventKey]`.
+ *
+ * A custom domain's base path mapping (e.g. `/assistant/v1/events` reaching the API as `/events`) is removed before routing, so
+ * routes are written relative to the API, as in its OpenAPI document; see [routingPath]. Pass [stripBasePath] `false`
+ * to route the event's `path` as it is.
  */
 open class KtorApiGatewayProxyV1StreamHandler(
     module: suspend Application.() -> Unit,
+    private val stripBasePath: Boolean = true,
 ) : SuspendingRequestStreamHandler,
     ApiGatewayProxyV1Serializers {
     private val server = KtorLambdaServer(module)
@@ -150,7 +160,7 @@ open class KtorApiGatewayProxyV1StreamHandler(
         context: Context,
     ) {
         val event = withContext(Dispatchers.IO) { json.decodeFromSource(deserializer, input) }
-        server.stream(event.toHttpRequest(), context, { put(ApiGatewayProxyV1EventKey, event) }, output) { response ->
+        server.stream(event.toHttpRequest(stripBasePath), context, { put(ApiGatewayProxyV1EventKey, event) }, output) { response ->
             // A header with one value goes in `headers`; only one with several, such as `Set-Cookie`, needs
             // `multiValueHeaders`.
             val (single, multi) = response.headers.entries().partition { it.value.size == 1 }
@@ -253,7 +263,7 @@ private suspend fun KtorLambdaServer.handleBuffered(
     return buffered
 }
 
-private fun ApiGatewayProxyV1Event.toHttpRequest(): LambdaHttpRequest {
+private fun ApiGatewayProxyV1Event.toHttpRequest(stripBasePath: Boolean): LambdaHttpRequest {
     // The multi-value maps are a superset of the single-value ones whenever API Gateway sends them.
     val headers = HeadersBuilder().apply { multiValueHeaders.ifEmptyUse(headers).forEach { (k, v) -> appendAll(k, v) } }
     // API Gateway decodes the query string; re-encode it so both payload formats reach Ktor the same way.
@@ -265,7 +275,7 @@ private fun ApiGatewayProxyV1Event.toHttpRequest(): LambdaHttpRequest {
         }
     return LambdaHttpRequest(
         method = httpMethod,
-        path = path,
+        path = if (stripBasePath) routingPath() else path,
         rawQuery = query.build().formUrlEncode(),
         headers = headers.build(),
         body = decodeBody(body, isBase64Encoded),
@@ -289,6 +299,29 @@ private fun ApiGatewayProxyV2Event.toHttpRequest(): LambdaHttpRequest {
         version = requestContext.http.protocol,
         remoteAddress = requestContext.http.sourceIp,
     )
+}
+
+/**
+ * The request path relative to the API: [ApiGatewayProxyV1Event.path] without a custom domain's base path mapping.
+ *
+ * A REST API puts the mapping in `path` (`/media/v1/events/1`), but the matched [ApiGatewayProxyV1Event.resource]
+ * (`/{proxy+}`, `/events/{id}`) filled in with the [ApiGatewayProxyV1Event.pathParameters] is the path relative to the
+ * API (`/events/1`). That is used when `path` ends with it, as it does whatever the mapping, or none; otherwise, e.g.
+ * when the two encode a character differently, `path` is used as it is.
+ */
+internal fun ApiGatewayProxyV1Event.routingPath(): String {
+    if (resource == "/") return "/"
+    val apiPath =
+        resource
+            .split('/')
+            .map { segment ->
+                if (segment.startsWith('{') && segment.endsWith('}')) {
+                    pathParameters[segment.removeSurrounding("{", "}").removeSuffix("+")] ?: return path
+                } else {
+                    segment
+                }
+            }.joinToString("/")
+    return if (path.endsWith(apiPath)) apiPath else path
 }
 
 private fun Map<String, List<String>>.ifEmptyUse(singleValues: Map<String, String>) =

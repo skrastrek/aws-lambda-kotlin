@@ -18,6 +18,8 @@ class Handler : KtorApiGatewayProxyV2Handler(Application::module)
 
 The handler is an ordinary suspending handler, so it deploys like any other on every target. Routes reach the invocation via `call.lambdaContext` and the raw event via `call.attributes[ApiGatewayProxyV2EventKey]`. Response bodies that are valid UTF-8 go back as text, anything else as base64. WebSockets are not supported.
 
+A REST API behind a custom domain includes the domain's base path mapping in the event's path (`/media/v1/events/1`). The REST handlers, `KtorApiGatewayProxyV1Handler` and `KtorApiGatewayProxyV1StreamHandler`, route the path relative to the API instead (`/events/1`), so routes match the API's own resources and OpenAPI document whatever domain or mapping serves them. They derive it from the matched resource and its path parameters; pass `stripBasePath = false` to route the event's path as it is.
+
 ### Response streaming
 
 REST APIs can stream a response when the integration's response transfer mode is `STREAM`, and Lambda Function URLs when their invoke mode is `RESPONSE_STREAM`. `KtorApiGatewayProxyV1StreamHandler` (REST, payload 1.0) and `KtorFunctionUrlStreamHandler` (Function URL, payload 2.0) send the status and headers as soon as a route starts its body, then each chunk the route flushes:
