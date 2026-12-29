@@ -18,6 +18,7 @@ import io.ktor.server.engine.BaseApplicationCall
 import io.ktor.server.engine.BaseApplicationEngine
 import io.ktor.server.engine.BaseApplicationRequest
 import io.ktor.server.engine.BaseApplicationResponse
+import io.ktor.server.engine.applicationEnvironment
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.RequestCookies
 import io.ktor.server.response.ResponseHeaders
@@ -56,12 +57,12 @@ internal class LambdaHttpResponse(
  * Runs a Ktor application in-process: no sockets, every request comes from [handle].
  *
  * The application starts on the first request rather than on construction, since Ktor modules are
- * `suspend` and a handler is constructed outside any coroutine.
+ * `suspend` and a handler is constructed outside any coroutine. Ktor's own lines go to [applicationLog].
  */
 internal class KtorLambdaServer(
     module: suspend Application.() -> Unit,
 ) {
-    private val server = embeddedServer(LambdaEngine, module = module)
+    private val server = embeddedServer(LambdaEngine, applicationEnvironment { log = applicationLog() }, module = module)
     private val startMutex = Mutex()
     private var started = false
 

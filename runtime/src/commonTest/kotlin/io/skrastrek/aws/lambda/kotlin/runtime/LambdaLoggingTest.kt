@@ -12,11 +12,22 @@ import kotlin.test.assertSame
 class LambdaLoggingTest {
     private val appender = KotlinLoggingConfiguration.direct.appender
     private val level = KotlinLoggingConfiguration.direct.logLevel
+    private val startupMessage = KotlinLoggingConfiguration.logStartupMessage
 
     @AfterTest
     fun restore() {
         KotlinLoggingConfiguration.direct.appender = appender
         KotlinLoggingConfiguration.direct.logLevel = level
+        KotlinLoggingConfiguration.logStartupMessage = startupMessage
+    }
+
+    @Test
+    fun `installing turns off kotlin-logging's startup message as it bypasses the appender`() {
+        KotlinLoggingConfiguration.logStartupMessage = true
+
+        LambdaLogging.Json.install()
+
+        assertEquals(false, KotlinLoggingConfiguration.logStartupMessage)
     }
 
     private val event =
@@ -27,6 +38,19 @@ class LambdaLoggingTest {
         val line = withLambdaLogContext("requestId" to "req-1") { lambdaLogLine(event, 0) }
 
         assertEquals(mapOf("requestId" to "req-1", "executionArn" to "arn:1", "attempt" to "2"), line.fields)
+    }
+
+    @Test
+    fun `a JSON line names a top-level logger as the JVM does`() {
+        val event = KLoggingEvent(Level.INFO, null, "com.example.\$init_global\$Api.kt", "hello")
+
+        assertEquals("com.example.Api", lambdaLogLine(event, 0).logger)
+    }
+
+    @Test
+    fun `a JSON line keeps any other logger name`() {
+        assertEquals("app", lambdaLogLine(event, 0).logger)
+        assertEquals("com.example.Api", loggerName("com.example.Api"))
     }
 
     @Test
