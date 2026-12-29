@@ -30,9 +30,13 @@ fun interface LambdaLogging {
         /** One [LambdaTextAppender] line per event. Lambda sets no log level for the Text format, so INFO. */
         val Text = appender(LambdaTextAppender)
 
-        /** Your appender, at the function's `AWS_LAMBDA_LOG_LEVEL`. */
+        /**
+         * Your appender, at the function's `AWS_LAMBDA_LOG_LEVEL`. kotlin-logging's startup message is turned off: it
+         * is printed, not logged, so it would be the one line not in your appender's format.
+         */
         fun appender(appender: Appender) =
             LambdaLogging {
+                KotlinLoggingConfiguration.logStartupMessage = false
                 KotlinLoggingConfiguration.direct.appender = appender
                 KotlinLoggingConfiguration.direct.logLevel = lambdaLogLevel(getenv("AWS_LAMBDA_LOG_LEVEL"))
             }
@@ -65,7 +69,7 @@ internal fun lambdaLogLine(
         timestamp = Instant.fromEpochMilliseconds(epochMillis),
         level = event.level.name,
         message = event.message,
-        logger = event.loggerName,
+        logger = loggerName(event.loggerName),
         fields = fieldsOf(event),
         error = event.cause?.let { LoggedError(it::class.qualifiedName ?: "Throwable", it.message, it.stackTraceToString()) },
     )
@@ -84,6 +88,14 @@ internal fun lambdaTextLine(
     // trace included, one event, as Lambda's Node.js runtime does.
     return line.trimEnd('\n').replace('\n', '\r')
 }
+
+/**
+ * [name] as kotlin-logging's `logger {}` gives it on the JVM, the package and the file's name. On Native, a
+ * `logger {}` at the top level of a file is named after the file's initialiser, `com.example.$init_global$Api.kt`.
+ */
+internal fun loggerName(name: String): String = initGlobal.matchEntire(name)?.destructured?.let { (pkg, file) -> pkg + file } ?: name
+
+private val initGlobal = Regex("""(.*)\${'$'}init_global\${'$'}(.+)\.kt""")
 
 private fun fieldsOf(event: KLoggingEvent): Map<String, String> =
     buildMap {
