@@ -15,6 +15,7 @@ import io.ktor.util.Attributes
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.toByteArray
 import io.skrastrek.aws.lambda.kotlin.core.Context
+import io.skrastrek.aws.lambda.kotlin.coroutines.InitializingHandler
 import io.skrastrek.aws.lambda.kotlin.coroutines.SuspendingRequestStreamHandler
 import io.skrastrek.aws.lambda.kotlin.events.ApiGatewayProxyV1Event
 import io.skrastrek.aws.lambda.kotlin.events.ApiGatewayProxyV1Result
@@ -64,8 +65,13 @@ val ApplicationCall.lambdaContext: Context get() = attributes[LambdaContextKey]
 open class KtorApiGatewayProxyV1Handler(
     module: suspend Application.() -> Unit,
     private val stripBasePath: Boolean = true,
-) : ApiGatewayProxyV1SuspendingRequestHandler {
+) : ApiGatewayProxyV1SuspendingRequestHandler,
+    InitializingHandler {
     private val server = KtorLambdaServer(module)
+
+    override suspend fun initialize() {
+        server.start()
+    }
 
     override suspend fun handle(
         input: ApiGatewayProxyV1Event,
@@ -96,8 +102,13 @@ open class KtorApiGatewayProxyV1Handler(
  */
 open class KtorApiGatewayProxyV2Handler(
     module: suspend Application.() -> Unit,
-) : ApiGatewayProxyV2SuspendingRequestHandler {
+) : ApiGatewayProxyV2SuspendingRequestHandler,
+    InitializingHandler {
     private val server = KtorLambdaServer(module)
+
+    override suspend fun initialize() {
+        server.start()
+    }
 
     override suspend fun handle(
         input: ApiGatewayProxyV2Event,
@@ -151,8 +162,13 @@ open class KtorApiGatewayProxyV1StreamHandler(
     module: suspend Application.() -> Unit,
     private val stripBasePath: Boolean = true,
 ) : SuspendingRequestStreamHandler,
-    ApiGatewayProxyV1Serializers {
+    ApiGatewayProxyV1Serializers,
+    InitializingHandler {
     private val server = KtorLambdaServer(module)
+
+    override suspend fun initialize() {
+        server.start()
+    }
 
     override suspend fun handle(
         input: Source,
@@ -193,8 +209,13 @@ open class KtorApiGatewayProxyV1StreamHandler(
 open class KtorFunctionUrlStreamHandler(
     module: suspend Application.() -> Unit,
 ) : SuspendingRequestStreamHandler,
-    ApiGatewayProxyV2Serializers {
+    ApiGatewayProxyV2Serializers,
+    InitializingHandler {
     private val server = KtorLambdaServer(module)
+
+    override suspend fun initialize() {
+        server.start()
+    }
 
     override suspend fun handle(
         input: Source,

@@ -16,7 +16,7 @@ fun Application.module() {
 class Handler : KtorApiGatewayProxyV2Handler(Application::module)
 ```
 
-The handler is an ordinary suspending handler, so it deploys like any other on every target. Routes reach the invocation via `call.lambdaContext` and the raw event via `call.attributes[ApiGatewayProxyV2EventKey]`. Response bodies that are valid UTF-8 go back as text, anything else as base64. WebSockets are not supported.
+The handler is an ordinary suspending handler, so it deploys like any other on every target. On `LambdaNativeRuntime` the application starts in Lambda's init phase, so its module's work (clients, secrets) costs no request time and an exception there is reported as an init error; on Lambda's managed Java runtime it starts on the first request. Routes reach the invocation via `call.lambdaContext` and the raw event via `call.attributes[ApiGatewayProxyV2EventKey]`. Response bodies that are valid UTF-8 go back as text, anything else as base64. WebSockets are not supported.
 
 A REST API behind a custom domain includes the domain's base path mapping in the event's path (`/media/v1/events/1`). The REST handlers, `KtorApiGatewayProxyV1Handler` and `KtorApiGatewayProxyV1StreamHandler`, route the path relative to the API instead (`/events/1`), so routes match the API's own resources and OpenAPI document whatever domain or mapping serves them. They derive it from the matched resource and its path parameters; pass `stripBasePath = false` to route the event's path as it is.
 
@@ -64,7 +64,9 @@ kotlin {
 fun main() = LambdaNativeRuntime.init { LambdaNativeRuntime.BufferedResponse(MyHandler()) }.start()
 ```
 
-`init` reports an exception thrown while building the handler to the Runtime API's init error endpoint, so Lambda records its type and message instead of `Runtime.ExitError`.
+If the handler implements `InitializingHandler`, as the Ktor handlers do, `init` then calls its `initialize`, so that work runs in Lambda's init phase rather than in the first invocation.
+
+`init` reports an exception thrown while building or initialising the handler to the Runtime API's init error endpoint, so Lambda records its type and message instead of `Runtime.ExitError`.
 
 Deploy the resulting `bootstrap.kexe` as `bootstrap` on the `provided.al2023` runtime.
 

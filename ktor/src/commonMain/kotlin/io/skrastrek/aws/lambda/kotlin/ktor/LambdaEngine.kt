@@ -18,6 +18,7 @@ import io.ktor.server.engine.BaseApplicationCall
 import io.ktor.server.engine.BaseApplicationEngine
 import io.ktor.server.engine.BaseApplicationRequest
 import io.ktor.server.engine.BaseApplicationResponse
+import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.applicationEnvironment
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.RequestCookies
@@ -56,15 +57,26 @@ internal class LambdaHttpResponse(
 /**
  * Runs a Ktor application in-process: no sockets, every request comes from [handle].
  *
- * The application starts on the first request rather than on construction, since Ktor modules are
- * `suspend` and a handler is constructed outside any coroutine. Ktor's own lines go to [applicationLog].
+ * The application starts in [start], not on construction, since Ktor modules are `suspend` and a handler is
+ * constructed outside any coroutine. The handlers call it from `initialize`, in Lambda's init phase, and [handle]
+ * calls it in case that never ran, as on Lambda's managed Java runtime. Ktor's own lines go to [applicationLog].
+ *
+ * The server is built in [start] too: Ktor times its "Application started" line from the engine's construction, so
+ * an engine built with the handler would also count the time the sandbox waited for its first request.
  */
 internal class KtorLambdaServer(
-    module: suspend Application.() -> Unit,
+    private val module: suspend Application.() -> Unit,
 ) {
-    private val server = embeddedServer(LambdaEngine, applicationEnvironment { log = applicationLog() }, module = module)
     private val startMutex = Mutex()
-    private var started = false
+    private var server: EmbeddedServer<LambdaEngine.Engine, BaseApplicationEngine.Configuration>? = null
+
+    suspend fun start() =
+        startMutex.withLock {
+            server ?: embeddedServer(LambdaEngine, applicationEnvironment { log = applicationLog() }, module = module).also {
+                it.startSuspend()
+                server = it
+            }
+        }
 
     suspend fun handle(
         request: LambdaHttpRequest,
@@ -72,13 +84,7 @@ internal class KtorLambdaServer(
         attributes: Attributes.() -> Unit,
         respond: suspend (LambdaHttpResponse) -> Unit,
     ) {
-        startMutex.withLock {
-            if (!started) {
-                server.startSuspend()
-                started = true
-            }
-        }
-        server.engine.handle(request, {
+        start().engine.handle(request, {
             put(LambdaContextKey, context)
             attributes()
         }, respond)

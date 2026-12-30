@@ -93,6 +93,39 @@ private object V2Handler : KtorApiGatewayProxyV2Handler({ testModule() })
 
 class KtorApiGatewayHandlersTest {
     @Test
+    fun `initialize starts the application once before the first request`() =
+        runTest {
+            var starts = 0
+            val handler =
+                KtorApiGatewayProxyV2Handler({
+                    starts++
+                    testModule()
+                })
+
+            handler.initialize()
+            assertEquals(1, starts)
+
+            assertEquals("root", handler.handle(v2Event("GET", "/")).body)
+            assertEquals(1, starts)
+        }
+
+    @Test
+    fun `the first request starts an application that was never initialized`() =
+        runTest {
+            var starts = 0
+            val handler =
+                KtorApiGatewayProxyV2Handler({
+                    starts++
+                    testModule()
+                })
+
+            assertEquals(0, starts)
+            assertEquals("root", handler.handle(v2Event("GET", "/")).body)
+            assertEquals("root", handler.handle(v2Event("GET", "/")).body)
+            assertEquals(1, starts)
+        }
+
+    @Test
     fun `v2 routes path and query and returns cookies`() =
         runTest {
             val result = V2Handler.handle(v2Event("GET", "/hello/world", "q=a%20b&q=c"))
