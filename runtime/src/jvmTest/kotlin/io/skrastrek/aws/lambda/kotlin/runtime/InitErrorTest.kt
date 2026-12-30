@@ -1,7 +1,9 @@
 package io.skrastrek.aws.lambda.kotlin.runtime
 
 import io.skrastrek.aws.lambda.kotlin.core.Context
+import io.skrastrek.aws.lambda.kotlin.coroutines.InitializingHandler
 import io.skrastrek.aws.lambda.kotlin.coroutines.SuspendingRequestStreamHandler
+import kotlinx.coroutines.delay
 import kotlinx.io.Sink
 import kotlinx.io.Source
 import kotlin.test.AfterTest
@@ -47,5 +49,46 @@ class InitErrorTest {
         LambdaNativeRuntime.init(api.baseUrl) { LambdaNativeRuntime.BufferedResponse(handler, api.baseUrl) }
 
         assertFalse(initError.isDone)
+    }
+
+    private class Initializing(
+        private val initialize: suspend () -> Unit,
+    ) : SuspendingRequestStreamHandler,
+        InitializingHandler {
+        override suspend fun initialize() = initialize.invoke()
+
+        override suspend fun handle(
+            input: Source,
+            output: Sink,
+            context: Context,
+        ) = Unit
+    }
+
+    @Test
+    fun `init runs the handler's initialize before returning`() {
+        var initialized = false
+        val handler =
+            Initializing {
+                delay(1)
+                initialized = true
+            }
+
+        LambdaNativeRuntime.init(api.baseUrl) { LambdaNativeRuntime.BufferedResponse(handler, api.baseUrl) }
+
+        assertTrue(initialized)
+        assertFalse(initError.isDone)
+    }
+
+    @Test
+    fun `a failing initialize is reported to the init error endpoint and rethrown`() {
+        val handler = Initializing { error("Secret not found") }
+
+        val thrown =
+            assertFailsWith<IllegalStateException> {
+                LambdaNativeRuntime.init(api.baseUrl) { LambdaNativeRuntime.StreamResponse(handler, api.baseUrl) }
+            }
+
+        assertEquals("Secret not found", thrown.message)
+        assertTrue(""""errorMessage":"Secret not found"""" in initError.awaitBlocking().body)
     }
 }

@@ -5,6 +5,7 @@ import io.skrastrek.aws.lambda.kotlin.core.Context
 import io.skrastrek.aws.lambda.kotlin.core.LambdaLogger
 import io.skrastrek.aws.lambda.kotlin.core.RequestStreamHandler
 import io.skrastrek.aws.lambda.kotlin.core.withLambdaLogContext
+import io.skrastrek.aws.lambda.kotlin.coroutines.InitializingHandler
 import io.skrastrek.aws.lambda.kotlin.coroutines.SuspendingRequestStreamHandler
 import io.skrastrek.aws.lambda.kotlin.coroutines.asSuspending
 import kotlinx.coroutines.runBlocking
@@ -84,7 +85,8 @@ sealed class LambdaNativeRuntime(
 
     companion object {
         /**
-         * Runs [create], which builds the runtime and its handler. An exception is logged, reported to the Runtime
+         * Runs [create], which builds the runtime and its handler, then the handler's [InitializingHandler.initialize]
+         * if it is one, so its work runs in Lambda's init phase. An exception from either is logged, reported to the Runtime
          * API's init error endpoint and rethrown to end the process: Lambda then records its type and message,
          * where a bare exit records only `Runtime.ExitError`.
          *
@@ -103,7 +105,9 @@ sealed class LambdaNativeRuntime(
         ): R {
             logging.install()
             return try {
-                create()
+                create().also { runtime ->
+                    (runtime.handler as? InitializingHandler)?.let { runBlocking { it.initialize() } }
+                }
             } catch (e: Throwable) {
                 KotlinLogging.logger(RUNTIME_LOGGER_NAME).error(e) { "Lambda handler failed to initialise" }
                 runBlocking {
